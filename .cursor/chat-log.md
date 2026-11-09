@@ -1287,3 +1287,12 @@ Agent: Implemented BFMD `{l:"https://…"}` + Discord sugar `[label](url)`; clic
 - Masked links only (Owl-approved). Mandatory URL confirm popup before open.
 
 Agent: PR https://github.com/Banter-Foundation/Banter/pull/114 opened on cursor/bfmd-masked-links-6317.
+
+## 2026-11-09 BA-124 BFMD spoilers + sized subtext
+
+Owl: Implement TWO Owl-approved BFMD features only — spoilers (`{sp}` style-map) and sized subtext with required `-#;<size>` (not Discord bare `-# `). No lists/quotes/headers/timestamps. Branch from main, open PR, update docs/bfmd.md + store copy.
+
+Agent: Branch `cursor/bfmd-spoilers-subtext-fba0`. Spoiler `{sp}` / `{sp:t}` hide-until-click in `bfmd_paint`; subtext `{st:N}` + line-prefix `-#;N`. Tests 24 passed in `crates/banter/tests/bfmd.rs`. Docs updated in repo + store `docs/bfmd.md`.
+
+### Summary
+Spoilers + sized subtext only; other Discord markdown gaps still Owl-gated.

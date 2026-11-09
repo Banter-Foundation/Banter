@@ -493,6 +493,8 @@ pub(crate) struct App {
     text_preview_expanded: HashSet<i64>,
     /// Lazily fetched UTF-8 bodies for text-document attachments (`Err` = binary/unavailable).
     attachment_text: HashMap<i64, Result<String, TextPreviewError>>,
+    /// Session-local BFMD spoiler reveals: `(message_id, spoiler_run_index)`.
+    revealed_spoilers: HashSet<(i64, u32)>,
     editing: Option<i64>,
     pending_file: Option<(String, Vec<u8>)>,
     avatars: HashMap<i64, Shot>,
@@ -799,6 +801,7 @@ impl App {
             collapsed_comments: HashSet::new(),
             text_preview_expanded: HashSet::new(),
             attachment_text: HashMap::new(),
+            revealed_spoilers: HashSet::new(),
             editing: None,
             pending_file: None,
             avatars: HashMap::new(),
@@ -5560,6 +5563,10 @@ impl App {
                     text_w,
                     edited,
                     message.id,
+                    Some(bfmd_paint::SpoilerInteraction {
+                        message_id: message.id,
+                        revealed: &mut self.revealed_spoilers,
+                    }),
                 );
                 if let Some(text) = painted.copy {
                     self.copy_message = Some(text);

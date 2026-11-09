@@ -990,3 +990,12 @@ Chat attachments that look like text documents now show a Discord-style expandab
 
 - `crates/banter/src/text_preview.rs` + `crates/banter/tests/text_preview.rs`
 - Message attachment rows in `ui.rs` fetch and cache preview bodies lazily
+
+## 2026-11-09 01:01:05 +0000 [ubuntu] — BFMD spoilers and sized subtext
+
+Owl-approved BFMD only: spoiler slot `{sp}` (click-to-reveal in message paint) and sized subtext via `{st:N}` plus line-prefix `-#;N` (size required; Discord bare `-# ` stays literal). Tests in `crates/banter/tests/bfmd.rs`; docs in `docs/bfmd.md`.
+
+### Changelog
+- New features: BFMD `{sp}` spoilers; BFMD `{st:N}` / `-#;N` sized subtext
+- Bug fixes: none
+- Other: none
