@@ -68,6 +68,10 @@ BFMD gains list slots `{lk:u}`/`{lk:o}` and nesting `{ld:1..8}`. Flat Markdown `
 
 Owl-approved timestamps only (BA-130). Discord `<t:unix:style>` with flags `t T d D f F R` (default `f`), plus easy plain-text `@t[YYYY-MM-DD HH:MM…]` with clear marker and grammar to avoid false positives. Inline objects (not paint slots); reader-local formatting; relative `R`; canonical serialize always Discord form. Docs: `docs/bfmd.md` §6.1. Tests: 32 bfmd integration passed.
 
+## 2026-11-09 01:22:49 +00:00 [ubuntu] — BFMD game profile mentions (BA-131)
+
+Discord-form `<@$GAME_ID>` mentions in chat: scan/format helpers, mention-chip paint with name resolve, click opens game profile popout. Minimal user-created `game_profiles` table + `POST|GET /v1/games` / `GET /v1/games/{id}`. No user/role/channel/slash/guild-nav mentions. Docs: `docs/bfmd.md`.
+
 ## 2026-11-08 02:45:00 -05:00 [ubuntu] — OBS-style interactive encode presets
 
 Hardware ffmpeg paths take ultra-low-latency knobs inspired by OBS (NVENC `ull`, rc-lookahead/delay 0, no scenecut/multipass/AQ; QSV async_depth 1; AMF ultralowlatency; x264 scenecut 0). Windows MF sets CodecAPI low-latency + zero B-frames when supported. PipeWire ScreenCast prefers NV12 after I420 and converts semi-planar→I420 without a BGRA detour. Full GPU texture→NVENC remains a follow-up.

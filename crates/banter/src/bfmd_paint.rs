@@ -9,11 +9,12 @@ use chrono::Local;
 use crate::bfmd::{self, Block, ListKind, Run, Style};
 use crate::skin;
 use crate::theme::{
-    CODE_BLOCK_BG, CODE_BLOCK_BORDER, CODE_BLOCK_HEADER, CONTROL_HOVER, DIVIDER, INPUT_BG, LINK,
-    MUTED, TEXT_NORMAL, TEXT_SECONDARY,
+    BLURPLE, BLURPLE_TEXT, CODE_BLOCK_BG, CODE_BLOCK_BORDER, CODE_BLOCK_HEADER, CONTROL_HOVER,
+    DIVIDER, INPUT_BG, LINK, MUTED, TEXT_NORMAL, TEXT_SECONDARY,
 };
 
 const LINE_GAP: f32 = 4.0;
+const MENTION_PAD_X: f32 = 4.0;
 /// Horizontal step per list nesting level (`{ld}`).
 const LIST_INDENT: f32 = 20.0;
 const BLOCK_PAD: f32 = 8.0;
@@ -71,13 +72,28 @@ pub struct DrawResult {
     pub clicked_link: Option<String>,
 }
 
+/// Optional game-profile mention paint: resolve display names + click → open profile.
+///
+/// Extensible later for other mention kinds without changing the Discord token form.
+pub struct GameProfilePaint<'a> {
+    pub resolve_name: &'a dyn Fn(i64) -> Option<String>,
+    /// Set to `(game_id, screen_anchor)` when a mention chip is clicked.
+    pub open: &'a mut Option<(i64, [f32; 2])>,
+}
+
 /// Height of wrapped BFMD body (no "(edited)" suffix).
-pub fn measure(ui: &Ui, fonts: Fonts, source: &str, wrap_w: f32) -> f32 {
+pub fn measure(
+    ui: &Ui,
+    fonts: Fonts,
+    source: &str,
+    wrap_w: f32,
+    resolve_game: Option<&dyn Fn(i64) -> Option<String>>,
+) -> f32 {
     let runs = bfmd::parse(source).runs;
     if runs.is_empty() {
         return 0.0;
     }
-    layout(ui, fonts, &runs, wrap_w, None, 0, None, None).height
+    layout(ui, fonts, &runs, wrap_w, None, 0, None, None, resolve_game, None).height
 }
 
 /// Draw BFMD body at `origin`; returns height, clipboard text if Copy was clicked,
@@ -100,6 +116,7 @@ pub fn draw(
     interaction_id: i64,
     spoilers: Option<SpoilerInteraction<'_>>,
     quote_jump: &mut Option<i64>,
+    games: Option<GameProfilePaint<'_>>,
 ) -> DrawResult {
     let mut runs = bfmd::parse(source).runs;
     if !edited_suffix.is_empty() {
@@ -116,16 +133,32 @@ pub fn draw(
     if runs.is_empty() {
         return DrawResult::default();
     }
-    layout(
-        ui,
-        fonts,
-        &runs,
-        wrap_w,
-        Some(origin),
-        interaction_id,
-        spoilers,
-        Some(quote_jump),
-    )
+    match games {
+        Some(g) => layout(
+            ui,
+            fonts,
+            &runs,
+            wrap_w,
+            Some(origin),
+            interaction_id,
+            spoilers,
+            Some(quote_jump),
+            Some(g.resolve_name),
+            Some(g.open),
+        ),
+        None => layout(
+            ui,
+            fonts,
+            &runs,
+            wrap_w,
+            Some(origin),
+            interaction_id,
+            spoilers,
+            Some(quote_jump),
+            None,
+            None,
+        ),
+    }
 }
 
 fn layout(
@@ -137,6 +170,8 @@ fn layout(
     interaction_id: i64,
     mut spoilers: Option<SpoilerInteraction<'_>>,
     mut quote_jump: Option<&mut Option<i64>>,
+    resolve_game: Option<&dyn Fn(i64) -> Option<String>>,
+    mut open: Option<&mut Option<(i64, [f32; 2])>>,
 ) -> DrawResult {
     let wrap_w = wrap_w.max(8.0);
     let mut x = 0.0f32;
@@ -147,6 +182,7 @@ fn layout(
     let mut block_id = 0u32;
     let mut clicked_link = None;
     let mut hit_seq = 0u32;
+    let mut mention_seq = 0u32;
     let spoiler_ids = bfmd::spoiler_ids(runs);
     let mut at_line_start = true;
     // Ordered item counters keyed by depth 1..=8.
@@ -314,150 +350,184 @@ fn layout(
         }
 
 
-        // Word-wrap within the run, carrying x across runs on the same line.
-        let mut pending = String::new();
-        let chars: Vec<char> = run.text.chars().collect();
-        let mut i = 0usize;
-        while i < chars.len() {
-            if at_line_start {
-                if chars[i] == '\n' {
-                    // Blank line: no list marker, do not advance ordered counts.
-                    if run.style.list_kind.is_none() {
-                        ordered_counts = [0u32; 9];
+        for piece in split_game_mentions(&run.text) {
+            match piece {
+                TextPiece::Plain(text) => {
+                    // Word-wrap within the run, carrying x across runs on the same line.
+                    let mut pending = String::new();
+                    let chars: Vec<char> = text.chars().collect();
+                    let mut i = 0usize;
+                    while i < chars.len() {
+                        if at_line_start {
+                            if chars[i] == '\n' {
+                                // Blank line: no list marker, do not advance ordered counts.
+                                if run.style.list_kind.is_none() {
+                                    ordered_counts = [0u32; 9];
+                                }
+                            } else {
+                                x = begin_line(
+                                    ui,
+                                    font,
+                                    size,
+                                    color,
+                                    &run.style,
+                                    origin,
+                                    y,
+                                    &mut ordered_counts,
+                                    list_marker_hidden,
+                                );
+                            }
+                            at_line_start = false;
+                        }
+                        if chars[i] == '\n' {
+                            flush_chunk(
+                                ui,
+                                font,
+                                size,
+                                color,
+                                &run.style,
+                                &pending,
+                                origin,
+                                indent,
+                                &mut x,
+                                &mut y,
+                                &mut line_h,
+                                interaction_id,
+                                &mut hit_seq,
+                                &mut clicked_link,
+                                spoiler_id,
+                                spoilers.as_mut(),
+                            );
+                            pending.clear();
+                            if quoting {
+                                if let Some(origin) = origin {
+                                    draw_cited_quote_bar(ui, origin, y, line_h.max(size));
+                                }
+                            }
+                            y += line_h.max(size) + LINE_GAP;
+                            x = 0.0;
+                            line_h = 0.0;
+                            at_line_start = true;
+                            i += 1;
+                            continue;
+                        }
+                        // Take next word including leading spaces clustered with it.
+                        let start_i = i;
+                        if chars[i].is_whitespace() {
+                            while i < chars.len() && chars[i].is_whitespace() && chars[i] != '\n' {
+                                i += 1;
+                            }
+                        } else {
+                            while i < chars.len() && !chars[i].is_whitespace() {
+                                i += 1;
+                            }
+                        }
+                        let word: String = chars[start_i..i].iter().collect();
+                        let hang = hanging_indent(&run.style);
+                        let candidate = format!("{pending}{word}");
+                        let width = skin::text_size(ui, font, size, &candidate)[0];
+                        if x > indent + hang
+                            && pending.is_empty()
+                            && width > (wrap_w - x).max(8.0)
+                            && !word.chars().all(|c| c.is_whitespace())
+                        {
+                            // Word alone does not fit on remainder — new line first.
+                            if quoting {
+                                if let Some(origin) = origin {
+                                    draw_cited_quote_bar(ui, origin, y, line_h.max(size));
+                                }
+                            }
+                            y += line_h.max(size) + LINE_GAP;
+                            x = hang;
+                            line_h = 0.0;
+                        }
+                        let width_from_line =
+                            skin::text_size(ui, font, size, &format!("{pending}{word}"))[0];
+                        let line_used = if x <= 0.0 { 0.0 } else { x - indent };
+                        if indent + line_used + width_from_line > wrap_w && !pending.is_empty() {
+                            flush_chunk(
+                                ui,
+                                font,
+                                size,
+                                color,
+                                &run.style,
+                                &pending,
+                                origin,
+                                indent,
+                                &mut x,
+                                &mut y,
+                                &mut line_h,
+                                interaction_id,
+                                &mut hit_seq,
+                                &mut clicked_link,
+                                spoiler_id,
+                                spoilers.as_mut(),
+                            );
+                            pending.clear();
+                            if quoting {
+                                if let Some(origin) = origin {
+                                    draw_cited_quote_bar(ui, origin, y, line_h.max(size));
+                                }
+                            }
+                            y += line_h.max(size) + LINE_GAP;
+                            x = hang;
+                            line_h = 0.0;
+                        }
+                        pending.push_str(&word);
                     }
-                } else {
-                    x = begin_line(
+                    flush_chunk(
                         ui,
                         font,
                         size,
                         color,
                         &run.style,
+                        &pending,
                         origin,
-                        y,
-                        &mut ordered_counts,
-                        list_marker_hidden,
+                        indent,
+                        &mut x,
+                        &mut y,
+                        &mut line_h,
+                        interaction_id,
+                        &mut hit_seq,
+                        &mut clicked_link,
+                        spoiler_id,
+                        spoilers.as_mut(),
                     );
                 }
-                at_line_start = false;
-            }
-            if chars[i] == '\n' {
-                flush_chunk(
-                    ui,
-                    font,
-                    size,
-                    color,
-                    &run.style,
-                    &pending,
-                    origin,
-                    indent,
-                    &mut x,
-                    &mut y,
-                    &mut line_h,
-                    interaction_id,
-                    &mut hit_seq,
-                    &mut clicked_link,
-                    spoiler_id,
-                    spoilers.as_mut(),
-                );
-                pending.clear();
-                if quoting {
-                    if let Some(origin) = origin {
-                        draw_cited_quote_bar(ui, origin, y, line_h.max(size));
-                    }
-                }
-                y += line_h.max(size) + LINE_GAP;
-                x = 0.0;
-                line_h = 0.0;
-                at_line_start = true;
-                i += 1;
-                continue;
-            }
-            // Take next word including leading spaces clustered with it.
-            let start = i;
-            if chars[i].is_whitespace() {
-                while i < chars.len() && chars[i].is_whitespace() && chars[i] != '\n' {
-                    i += 1;
-                }
-            } else {
-                while i < chars.len() && !chars[i].is_whitespace() {
-                    i += 1;
+                TextPiece::Game { id } => {
+                    paint_game_chip(
+                        ui,
+                        font,
+                        size,
+                        color,
+                        &run.style,
+                        id,
+                        origin,
+                        wrap_w,
+                        indent,
+                        &mut x,
+                        &mut y,
+                        &mut line_h,
+                        &mut at_line_start,
+                        &mut ordered_counts,
+                        list_marker_hidden,
+                        quoting,
+                        resolve_game,
+                        open.as_deref_mut(),
+                        &mut mention_seq,
+                        interaction_id,
+                        spoiler_id,
+                        spoilers.as_mut(),
+                    );
                 }
             }
-            let word: String = chars[start..i].iter().collect();
-            let hang = hanging_indent(&run.style);
-            let candidate = format!("{pending}{word}");
-            let width = skin::text_size(ui, font, size, &candidate)[0];
-            if x > indent + hang
-                && pending.is_empty()
-                && width > (wrap_w - x).max(8.0)
-                && !word.chars().all(|c| c.is_whitespace())
-            {
-                // Word alone does not fit on remainder — new line first.
-                if quoting {
-                    if let Some(origin) = origin {
-                        draw_cited_quote_bar(ui, origin, y, line_h.max(size));
-                    }
-                }
-                y += line_h.max(size) + LINE_GAP;
-                x = hang;
-                line_h = 0.0;
-            }
-            let width_from_line = skin::text_size(ui, font, size, &format!("{pending}{word}"))[0];
-            let line_used = if x <= 0.0 { 0.0 } else { x - indent };
-            if indent + line_used + width_from_line > wrap_w && !pending.is_empty() {
-                flush_chunk(
-                    ui,
-                    font,
-                    size,
-                    color,
-                    &run.style,
-                    &pending,
-                    origin,
-                    indent,
-                    &mut x,
-                    &mut y,
-                    &mut line_h,
-                    interaction_id,
-                    &mut hit_seq,
-                    &mut clicked_link,
-                    spoiler_id,
-                    spoilers.as_mut(),
-                );
-                pending.clear();
-                if quoting {
-                    if let Some(origin) = origin {
-                        draw_cited_quote_bar(ui, origin, y, line_h.max(size));
-                    }
-                }
-                y += line_h.max(size) + LINE_GAP;
-                x = hang;
-                line_h = 0.0;
-            }
-            pending.push_str(&word);
         }
-        flush_chunk(
-            ui,
-            font,
-            size,
-            color,
-            &run.style,
-            &pending,
-            origin,
-            indent,
-            &mut x,
-            &mut y,
-            &mut line_h,
-            interaction_id,
-            &mut hit_seq,
-            &mut clicked_link,
-            spoiler_id,
-            spoilers.as_mut(),
-        );
         if quoting && line_h > 0.0 {
             if let Some(origin) = origin {
                 draw_cited_quote_bar(ui, origin, y, line_h.max(size));
             }
         }
+
     }
     close_quote(&mut open_quote, &mut quote_hits, y, line_h);
 
@@ -481,6 +551,157 @@ fn layout(
         clicked_link,
     }
 }
+
+enum TextPiece<'a> {
+    Plain(&'a str),
+    Game { id: i64 },
+}
+
+fn split_game_mentions(text: &str) -> Vec<TextPiece<'_>> {
+    let hits = bfmd::scan_game_profile_mentions(text);
+    if hits.is_empty() {
+        return if text.is_empty() {
+            Vec::new()
+        } else {
+            vec![TextPiece::Plain(text)]
+        };
+    }
+    let mut out = Vec::new();
+    let mut cursor = 0usize;
+    for (start, len, id) in hits {
+        if start > cursor {
+            out.push(TextPiece::Plain(&text[cursor..start]));
+        }
+        out.push(TextPiece::Game { id });
+        cursor = start + len;
+    }
+    if cursor < text.len() {
+        out.push(TextPiece::Plain(&text[cursor..]));
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_game_chip(
+    ui: &Ui,
+    font: Option<FontId>,
+    size: f32,
+    color: [f32; 4],
+    style: &Style,
+    game_id: i64,
+    origin: Option<[f32; 2]>,
+    wrap_w: f32,
+    indent: f32,
+    x: &mut f32,
+    y: &mut f32,
+    line_h: &mut f32,
+    at_line_start: &mut bool,
+    ordered_counts: &mut [u32; 9],
+    list_marker_hidden: bool,
+    quoting: bool,
+    resolve_game: Option<&dyn Fn(i64) -> Option<String>>,
+    mut open: Option<&mut Option<(i64, [f32; 2])>>,
+    mention_seq: &mut u32,
+    interaction_id: i64,
+    spoiler_id: Option<u32>,
+    spoilers: Option<&mut SpoilerInteraction<'_>>,
+) {
+    if *at_line_start {
+        *x = begin_line(
+            ui,
+            font,
+            size,
+            color,
+            style,
+            origin,
+            *y,
+            ordered_counts,
+            list_marker_hidden,
+        );
+        *at_line_start = false;
+    }
+    let name = resolve_game.and_then(|resolve| resolve(game_id));
+    let label = bfmd::game_profile_display_label(game_id, name.as_deref());
+    let measured = skin::text_size(ui, font, size, &label);
+    let chip_w = measured[0] + MENTION_PAD_X * 2.0;
+    let chip_h = measured[1].max(size);
+    let hang = hanging_indent(style);
+    if *x > indent + hang && *x + chip_w > wrap_w {
+        if quoting {
+            if let Some(origin) = origin {
+                draw_cited_quote_bar(ui, origin, *y, line_h.max(size));
+            }
+        }
+        *y += line_h.max(size) + LINE_GAP;
+        *x = hang;
+        *line_h = 0.0;
+    }
+    if *x <= 0.0 && indent > 0.0 {
+        *x = indent;
+    }
+    *line_h = (*line_h).max(chip_h);
+    if let Some(origin) = origin {
+        let pos = [origin[0] + *x, origin[1] + *y];
+        let max = [pos[0] + chip_w, pos[1] + chip_h];
+        let hidden = gate_for(style, spoiler_id, spoilers.as_deref()).hidden;
+        if hidden {
+            let fill = if pointer_in(ui, pos, max) {
+                CONTROL_HOVER
+            } else {
+                INPUT_BG
+            };
+            ui.get_window_draw_list()
+                .add_rect(pos, max, fill)
+                .rounding(3.0)
+                .filled(true)
+                .build();
+            if let (Some(sid), Some(state)) = (spoiler_id, spoilers) {
+                ui.set_cursor_screen_pos(pos);
+                let hit = format!(
+                    "bfmd-spoiler-{}-{}-{}-{}",
+                    state.message_id,
+                    sid,
+                    pos[0] as i32,
+                    pos[1] as i32
+                );
+                if ui.invisible_button(hit, [chip_w.max(8.0), chip_h.max(8.0)]) {
+                    state.revealed.insert((state.message_id, sid));
+                }
+            }
+        } else {
+            let bg = [BLURPLE[0], BLURPLE[1], BLURPLE[2], 0.28];
+            ui.get_window_draw_list()
+                .add_rect(pos, max, bg)
+                .rounding(3.0)
+                .filled(true)
+                .build();
+            skin::text(
+                ui,
+                font,
+                size,
+                [pos[0] + MENTION_PAD_X, pos[1]],
+                BLURPLE_TEXT,
+                &label,
+            );
+            *mention_seq = mention_seq.wrapping_add(1);
+            let hit_id = format!(
+                "bfmd-game-{}-{}-{}-{}",
+                interaction_id,
+                game_id,
+                *mention_seq,
+                ((pos[0] * 10.0) as i32).wrapping_add((pos[1] * 10.0) as i32)
+            );
+            ui.set_cursor_screen_pos(pos);
+            if ui.invisible_button(&hit_id, [chip_w.max(8.0), chip_h.max(8.0)]) {
+                if let Some(slot) = open.as_mut() {
+                    **slot = Some((game_id, [max[0], pos[1]]));
+                }
+            }
+        }
+    }
+    *x += chip_w;
+}
+
 
 fn hanging_indent(style: &Style) -> f32 {
     let depth = style.list_depth_or_default();
