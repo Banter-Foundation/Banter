@@ -221,6 +221,66 @@ Rules:
 
 Example source line: `-#;12 this is subtext` → visible text `this is subtext` with `{st:12}` for that line only. The next line is normal unless it also starts with `-#;<size>`. **Discord’s bare `-# ` (no semicolon + size) is not subtext** and stays literal. Mid-line `-#;12` is literal. Canonical serialize of a subtext run uses `<{st:N}>…` groups, not the line-prefix.
 
+### 6.3 Timestamps (inline objects — Owl-approved)
+
+Timestamps are **inline objects**, not style slots. They do not stay “on” for following text. A timestamp run carries an absolute Unix instant plus a display style; paint formats it in the **reader’s** local timezone/locale. Canonical storage/serialize form is always the Discord tag.
+
+#### Discord-style
+
+```
+<t:UNIX_SECONDS>
+<t:UNIX_SECONDS:STYLE>
+```
+
+- `UNIX_SECONDS` is a signed integer (UTC epoch seconds). Negative values (pre-1970) are allowed.
+- `STYLE` is one letter. Omitted style means `f`.
+- Supported flags (Discord usual set):
+
+| Flag | Name | Render |
+| --- | --- | --- |
+| `t` | short time | `03:01 PM` |
+| `T` | long time | `03:01:00 PM` |
+| `d` | short date | `11/09/2026` |
+| `D` | long date | `November 09, 2026` |
+| `f` | short date + short time (**default**) | `November 09, 2026 03:01 PM` |
+| `F` | full date + short time | `Monday, November 09, 2026 03:01 PM` |
+| `R` | relative | `in 2 days` / `3 hours ago` |
+
+Malformed tags (`<t:abc>`, unknown style letter, missing `>`) stay **literal text**. Escape with `\<t:…>` to force a literal.
+
+#### Easy plain-text `@t[…]` (Owl)
+
+Designed to be easier to type than Discord tags. **Requires the exact marker `@t[`** (no space between `@t` and `[`) so ordinary sentences never false-match.
+
+```
+easy_timestamp = '@t[' datetime [ ws style ] ']'
+datetime       = date sep time [ ws offset ]
+date           = YYYY '-' MM '-' DD
+sep            = ' ' | 'T'
+time           = HH ':' MM [ ':' SS ]              ; 24-hour
+               | h  ':' MM [ ':' SS ] ws meridiem  ; 12-hour
+meridiem       = 'AM' | 'PM' | 'am' | 'pm' | 'A.M.' | 'P.M.'
+offset         = 'Z' | ('+'|'-') HH [':' MM] | ('+'|'-') HHMM
+style          = 't' | 'T' | 'd' | 'D' | 'f' | 'F' | 'R'
+```
+
+**Examples**
+
+| Source | Meaning |
+| --- | --- |
+| `@t[2026-11-09 13:00]` | 13:00 on that date in the **writer’s local** zone; style `f` |
+| `@t[2026-11-09 1:00 PM R]` | 13:00 local, relative display |
+| `@t[1970-01-01 00:00:00Z]` | Unix 0 (UTC) |
+| `@t[1970-01-01T00:00:00+00:00 t]` | Unix 0, short time |
+| `@t[2026-11-09 12:00 AM -05:00]` | midnight Eastern |
+
+**Ambiguity / false-positive rules**
+
+1. Only `@t[`…`]` is recognized. Bare ISO dates, `owl@test.com`, `@t [spaced]`, `$t[…]`, and `array[1970-01-01]` are literal.
+2. If the brackets are missing/unclosed, or the interior fails the grammar (bad date, bad time, unknown trailing token that is not a style flag), the whole `@t[…]` (or `@t[` prefix) stays literal.
+3. A trailing single-letter token is a style **only** when it is one of `t T d D f F R`. Otherwise the interior is invalid → literal.
+4. When **no offset/`Z`** is given, the datetime is interpreted in the **writer’s local timezone at parse time**, then stored as a Unix instant. Canonical serialize always emits `<t:unix:style>` so later readers are unambiguous.
+
 **Replace**: a new `set` for a name that is already active **closes the previous value and applies the new one**. No history of the old value is kept.
 
 **Unknown name**: skip that command, keep parsing the group, record a diagnostic. Do not abort the file.
@@ -452,6 +512,26 @@ Parsed runs:
 4. text `my reply` — default
 
 
+**Example Q** — Discord timestamp:
+
+Source:
+
+```
+see you <t:1700000000:R>
+```
+
+Parsed runs: text `see you `, then a timestamp object (unix `1700000000`, style `R`).
+
+**Example R** — easy `@t[…]` (normalizes on serialize):
+
+Source:
+
+```
+@t[1970-01-01 00:00:00Z R]
+```
+
+Parsed: one timestamp run (unix `0`, style `R`). Canonical serialize: `<t:0:R>`.
+
 ### 8. Errors and diagnostics
 
 The editor **must not refuse to open** a note because of parse errors. Recover:
@@ -511,6 +591,7 @@ Not in the v1 app cut. Exporters must read this table so the native format does 
 - `{st:n}` → smaller muted text / HTML `<small>`-like span at `n` pt (lossy). Line-prefix `-#;n` is Banter-only on read.
 - `{lk:u}` / depth → Markdown `- ` with 2 spaces × `(depth - 1)` indent on export only (lossy convenience). `{lk:o}` → `1. ` / `2. ` … at that indent. Export indent is **not** the authoring path for nesting in Banter chat.
 - `{cq}` / `{cq:id}` → Markdown blockquote (`> ` per line) with italics; message-id jump is Banter-only and drops on export.
+- `<t:unix:style>` / `@t[…]` → keep Discord `<t:…>` in Markdown export (or render a static locale string in plain-md mode).
 - Command groups themselves are never written to the export.
 
 **DOCX**
@@ -549,6 +630,9 @@ These are **required unit tests**, inputs taken as exact source strings:
 26. `<{cq}>to be or not to be<{!cq}>plain` → Cited Quote run with `effective_italic`; following `plain` is not a quote.
 27. `<{cq:42}>parent snippet<{!cq}>my reply` → Cited Quote with `cite_message_id() == Some(42)`.
 28. `<{cq}>quoted<{!i}>still quote<{!cq}>after` → `{!i}` cannot clear italic under `{cq}`; quote text stays one effective-italic Cited Quote run.
+29. `<t:0>` → timestamp run, unix 0, style `f`; `<t:1700000000:R>` → relative style.
+30. `@t[1970-01-01 00:00:00Z R]` → unix 0, style `R`; serialize → `<t:0:R>`.
+31. Ordinary `meet on 2026-11-09 at 13:00` has **no** timestamp runs (no `@t[` marker).
 
 ### 13. Out of scope for this format
 
@@ -558,3 +642,4 @@ These are **required unit tests**, inputs taken as exact source strings:
 - Discord-markdown gap features (`` ``` `` fences, etc.) beyond the approved `{sp}` spoiler, `{st}` subtext, masked links, and BFMD lists (`{lk}` / `{ld}`, plus column-0 `-` / `*` / `+` bullets), unless Owl explicitly approves them.
 - Discord list parity: Discord `1.` markers and Discord 2-space indent nesting are **not** BFMD authoring. Numbered lists and nesting use `{lk:o}` and `{ld}`.
 - Inline text-document attachment previews (separate feature; not part of `{cb}` / `{tb}`).
+- **Timestamps are approved** (Discord `<t:…>` and easy `@t[…]` only); the gap features above stay out of scope.
