@@ -1247,3 +1247,23 @@ Agent: Reordered README top to Introduction → What makes it different → Feat
 Owl: Owl asked to merge all finished PRs. PR #108 (text document preview) was merged into main, which changed README.md, so PR #127 now has merge conflicts. Rebase cursor/github-readme-users-devs-9818 onto the latest origin/main, keep the README structure you have (Introduction, What makes it different, Features, and so on) and the preview line from #108 only if it is still accurate, push, and reply with the new head SHA.
 
 Agent: Rebased onto origin/main (5f7d000). Kept Introduction → What makes it different → Features and the rest of the OSS layout. Restored the docs index line for docs/text-document-preview.md because docs/text-document-preview.md and crates/banter/src/text_preview.rs still describe the expandable text-attachment preview.
+
+## User
+
+Build BFMD features on Banter (https://github.com/Banter-Foundation/Banter), branch from main. Project store: /cursor/stores/bc-e4b22778-c5d8-48db-9fd0-9e26860dabb5. Spec: docs/bfmd.md in repo and store. Ask notes: /cursor/stores/bc-e4b22778-c5d8-48db-9fd0-9e26860dabb5/docs/bfmd-code-preview-textblock-ask.md
+
+Build:
+1) Code blocks with as many syntax-highlight languages as practical (use a mature highlighter crate / engine already fit for Rust ImGui if possible; document language list).
+2) New BFMD "text block" — like code block but NO highlighting / language fence requirements; easy copy.
+
+Open PRs (one or stacked). Update docs/bfmd.md. Tests. Prefer GitHub MCP if git push 403. Return PR URLs.
+
+Do NOT build text document preview (separate worker). Do NOT invent Discord UI features.
+
+## User
+
+HARD RULE: Do not add Discord-markdown gap features (spoilers, subtext, etc.) to BFMD without Owl’s explicit approval. Only build code blocks+highlighting and text blocks as assigned.
+
+## Summary
+
+Implemented BFMD `{cb}` / `{tb}` verbatim blocks with syntect highlighting for code and Copy UI for both. Spec updated in repo and store `docs/bfmd.md`. Text-document preview and Discord-markdown extras were not built.
