@@ -103,7 +103,7 @@ Inside quoted values, `\"` and `\\` are the only required escapes.
 
 ### 6. Commands (v1)
 
-Document defaults (slots empty): theme foreground, theme body size (**16pt**), theme font, not bold/italic/underline/strike, no highlight, align inherit (start), heading none, not spoiler, not subtext.
+Document defaults (slots empty): theme foreground, theme body size (**16pt**), theme font, not bold/italic/underline/strike, no highlight, align inherit (start), heading none, not spoiler, not subtext, list kind unset, list depth unset.
 
 **Flag commands** (`b`, `i`, `u`, `k`, `hr`, `tb`, `sp`): omitted value means `t`. `{b}` == `{b:t}`. `{b:f}` turns the slot off (same as `{!b}`).
 
@@ -140,7 +140,10 @@ Document defaults (slots empty): theme foreground, theme body size (**16pt**), t
 | H5 | `{h:5}` | **16pt** |
 | H6 | `{h:6}` | **14pt** |
 
-**Close**: `{!s}` removes slot `s` (revert that property to default). `{!e}` restores the 22px emote default. `{!cb}` / `{!tb}` end the active block. `{!l}` clears the masked-link destination. `{!sp}` clears spoiler. `{!st}` clears subtext. `{!}` or `{!*}` clears **all** slots.
+| `lk` | list kind | `u` \| `o` | List item kind until `{!lk}` or `{!}`. `u` = unordered (bullet). `o` = ordered (numbered). While set, each non-empty line in the following text is a list item of that kind. Replacing `lk` switches kind for following items. |
+| `ld` | list depth | integer `1`..`8` | Nesting depth for list items. When `lk` is set and `ld` is unset, depth is **1**. `{ld:2}` nests under depth-1 items. Changing `ld` does not change `lk`. Bad values (`0`, `9`, …) are skipped with a diagnostic. `{!ld}` restores the default depth (1) while `lk` remains. `{!lk}` clears **both** kind and depth. |
+
+**Close**: `{!s}` removes slot `s` (revert that property to default). `{!e}` restores the 22px emote default. `{!cb}` / `{!tb}` end the active block. `{!l}` clears the masked-link destination. `{!sp}` clears spoiler. `{!st}` clears subtext. `{!lk}` clears list kind and depth. `{!}` or `{!*}` clears **all** slots.
 
 **Masked-link sugar (Banter chat, Owl-approved):** Discord-style `[label](url)` is accepted in message bodies. Label must be non-empty and single-line; URL must be `http://` or `https://` with no spaces. Example: `[Banter](https://example.com)` → one run with text `Banter` and link `https://example.com`. Incomplete or non-http forms stay literal text. Canonical serialize uses `<{l:"…"}>…<{!l}>`.
 
@@ -162,6 +165,48 @@ While `{cb}` or `{tb}` is active, the parser enters **verbatim mode**:
 **Highlighting engine:** [syntect](https://github.com/trishume/syntect) 5.x with the default Sublime Text syntax pack (fancy-regex backend). Banter resolves `{cb:lang}` by token, file extension, or case-insensitive syntax name. Unknown languages render as plain monospace (no colors).
 
 **Supported languages (syntect default pack):** the pack ships **~75** syntaxes. Common tokens / extensions include: `rust`/`rs`, `python`/`py`, `javascript`/`js`, `typescript` (via JS when present), `c`, `c++`/`cpp`, `c#`/`cs`, `go`, `java`, `kotlin` (when present), `swift` (when present), `ruby`/`rb`, `php`, `html`, `css`, `json`, `yaml`/`yml`, `xml`, `sql`, `bash`/`sh`/`zsh`, `makefile`, `lua`, `perl`, `r`, `scala`, `haskell`/`hs`, `erlang`, `clojure`, `lisp`, `ocaml`, `pascal`, `diff`/`patch`, `markdown`/`md`, `latex`/`tex`, `objective-c`, and `Plain Text`. Call `banter::bfmd::supported_highlight_languages()` at runtime for the authoritative name + extension list (unit-tested to stay broad).
+
+### 6.2 Lists (BFMD-native + flat Markdown bullets)
+
+Lists are style-map slots (`lk` / `ld`), not Discord line-prefix nesting.
+
+**BFMD authoring (bullets, numbers, nesting)**
+
+```
+<{lk:u}>Milk
+Eggs
+<{ld:2}>Free-range
+<{ld:1},{lk:o}>First
+Second
+<{lk:u},{ld:2}>Note under second
+<{!lk}>
+```
+
+- Renderer draws a bullet (`•`) for `{lk:u}` and auto-numbers consecutive `{lk:o}` items **per depth** (restarts when depth or kind changes, or after a non-list line).
+- Indentation is `(depth - 1) ×` theme list step (implementation: 20px). Depth max **8**.
+- Mixed nesting is allowed: ordered under unordered and the reverse, via `{lk}` + `{ld}` only.
+- Blank lines while `lk` is on do not draw a marker and do not advance the ordered counter.
+
+**Flat Markdown bullets (convenience, fixed)**
+
+At **column 0** only (start of document or after `\n`, with **no** leading spaces/tabs), these markers are accepted and stripped from visible text:
+
+| Marker | Result |
+| --- | --- |
+| `- ` | unordered item, depth 1 |
+| `* ` | unordered item, depth 1 |
+| `+ ` | unordered item, depth 1 |
+
+Rules:
+
+1. Markdown list syntax produces a **normal bulleted list only**. The bullet style is a fixed default (dot / `-` semantics) and **cannot be changed** via Markdown.
+2. Markdown **never** produces a numbered list. A line like `1. item` stays **literal text**. Numbered lists use `{lk:o}` only.
+3. Markdown **never** nests. Leading whitespace before `-`/`*`/`+` does **not** create a nested item (unlike Discord’s 2-space indent). Those lines stay literal, including the marker characters.
+4. If BFMD `{lk}` is already active on the line, Markdown markers are **literal** (BFMD wins; no double-processing).
+   Markers inside `{cb}` / `{tb}` verbatim blocks are always literal.
+5. Canonical serialize emits `{lk:u}` / `{lk:o}` / `{ld:N}` for list runs — not Markdown prefixes.
+ 
+ 
 
 **Emote tokens (not BFMD commands):** message bodies may include stable `:{e:ASSET_ID}:` tokens for custom library emotes. Display size follows the active `{e}` slot (default 22px). Stickers and GIFs are message media, not BFMD tokens.
 
@@ -361,6 +406,33 @@ Parsed runs:
 1. text `fn secret() {}` — `block = Code { language: Some("rust") }`, `{sp:true}` (painted as a cover with no Copy until revealed)
 2. text `after` — default
 
+**Example N** — BFMD nested lists (mixed kind):
+
+Source:
+
+```
+<{lk:o}>Parent
+<{lk:u},{ld:2}>Child bullet
+<{lk:o},{ld:2}>Child number
+<{!lk}>
+```
+
+Runs: three list runs — ordered depth 1, unordered depth 2, ordered depth 2 — then list slots clear at `{!lk}` (EOF also clears).
+
+**Example O** — flat Markdown bullets (depth 1 only):
+
+Source:
+
+```
+- Milk
+* Eggs
++ Bread
+```
+
+Parsed: three unordered depth-1 items; markers stripped from run text (`Milk`, `Eggs`, `Bread`). `1. Flour` would **not** be a list item.
+
+ 
+
 ### 8. Errors and diagnostics
 
 The editor **must not refuse to open** a note because of parse errors. Recover:
@@ -418,6 +490,7 @@ Not in the v1 app cut. Exporters must read this table so the native format does 
 - `{l:"url"}` → Markdown `[label](url)` using the run text as label (lossy if URL had BFMD escapes).
 - `{sp}` → Discord-style `||…||` or HTML spoiler span (lossy).
 - `{st:n}` → smaller muted text / HTML `<small>`-like span at `n` pt (lossy). Line-prefix `-#;n` is Banter-only on read.
+- `{lk:u}` / depth → Markdown `- ` with 2 spaces × `(depth - 1)` indent on export only (lossy convenience). `{lk:o}` → `1. ` / `2. ` … at that indent. Export indent is **not** the authoring path for nesting in Banter chat.
 - Command groups themselves are never written to the export.
 
 **DOCX**
@@ -452,11 +525,13 @@ These are **required unit tests**, inputs taken as exact source strings:
 22. Line-prefix `-#;12 quiet\nnormal` → first run subtext 12 with visible `quiet\n`; second run default `normal`. Bare `-# bare` stays literal.
 23. `<{sp}><{cb:rust}>x<{!cb}><{!sp}>` and `<{sp}><{tb}>x<{!tb}><{!sp}>` → one block run each with spoiler on, then default text; `<{!sp}>` inside an open block body is literal text.
 24. A spoilered block is hidden and its Copy is disabled until its `(message_id, spoiler_index)` is revealed; spoiler indexes count inline and block spoiler runs together in document order (`bfmd::spoiler_ids`, `bfmd::spoiler_gate`). Non-spoiler blocks are never gated.
+25. `{lk:u}` / `{lk:o}` / `{ld:N}` set list kind and depth; `{!lk}` clears both; Markdown `- ` / `* ` / `+ ` at column 0 become unordered depth 1; `1. ` stays literal; indented `- ` does not nest.
 
 ### 13. Out of scope for this format
 
 - Embedded images or board ink (those are **AGWF** documents or future `{img:"..."}` — do not add until specified here).
 - Macros, scripts, or arbitrary command execution. `{...}` is a **closed set of style commands**, not a programming language.
-- Nested / stacked values for the same slot.
-- Discord-markdown gap features (`` ``` `` fences, etc.) beyond the approved `{sp}` spoiler, `{st}` subtext, and masked links, unless Owl explicitly approves them.
+- Nested / stacked values for the same slot (a new `{ld:N}` **replaces** depth; there is no depth stack to pop beyond `{!ld}` / `{!lk}`).
+- Discord-markdown gap features (`` ``` `` fences, etc.) beyond the approved `{sp}` spoiler, `{st}` subtext, masked links, and BFMD lists (`{lk}` / `{ld}`, plus column-0 `-` / `*` / `+` bullets), unless Owl explicitly approves them.
+- Discord list parity: Discord `1.` markers and Discord 2-space indent nesting are **not** BFMD authoring. Numbered lists and nesting use `{lk:o}` and `{ld}`.
 - Inline text-document attachment previews (separate feature; not part of `{cb}` / `{tb}`).
