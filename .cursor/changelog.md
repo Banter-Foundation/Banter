@@ -50,10 +50,13 @@ Milestone 0/1 of the Linux streaming capture plan: atomic capture/convert/encode
 
 BFMD gains verbatim `{cb:lang}` / `{cb}` code blocks with syntect highlighting (default Sublime pack, ~75 languages, fancy-regex) and `{tb}` text blocks (no highlight, easy Copy). Parser enters verbatim mode inside blocks so nested `<{…}>` stays literal except block close/replace. Chat paint draws boxed panels with language/text headers and a Copy control; optional system monospace face. Spec + language list in `docs/bfmd.md`; tests in `crates/banter/tests/bfmd.rs`. No Discord-markdown extras and no text-document preview.
 
+## 2026-11-09 00:55:13 +00:00 [ubuntu] — BFMD heading size table (BA-125)
+
+`{h:1}`…`{h:6}` now paint via a fixed point-size table (32/24/20/18/16/14 relative to theme body 16pt). `{h}` does not write the `{s}` slot; explicit `{s}` still overrides; `{!s}` while heading remains falls back to the table. No Discord `#` markers. Spec + conformance tests updated (`docs/bfmd.md`, `crates/banter/src/bfmd.rs`, `crates/banter/tests/bfmd.rs`).
+
 ## 2026-11-09 01:09:02 +00:00 [ubuntu] — BFMD masked links + mandatory URL popup (BA-129)
 
 Owl-approved Discord-style masked links only: BFMD `{l:"https://…"}` plus chat sugar `[label](url)`. Clicking a link never navigates immediately — ImGui opens `Modal::OpenMaskedLink` showing the real destination with Cancel / Open. Parser rejects non-http(s). Docs: `docs/bfmd.md`. Tests: `cargo test -p banter --test bfmd` (25 passed). No other Discord markdown added.
-
 
 ## 2026-11-08 02:45:00 -05:00 [ubuntu] — OBS-style interactive encode presets
 
