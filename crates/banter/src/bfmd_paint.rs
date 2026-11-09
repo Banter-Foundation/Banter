@@ -18,6 +18,9 @@ const BLOCK_PAD: f32 = 8.0;
 const BLOCK_HEADER_H: f32 = 22.0;
 const BLOCK_RADIUS: f32 = 6.0;
 const BLOCK_FONT_PT: f32 = 14.0;
+/// Left bar + indent for Cited Quote runs (Banter/ImGui theme).
+const CITED_QUOTE_INDENT: f32 = 12.0;
+const CITED_QUOTE_BAR_W: f32 = 3.0;
 
 /// Session reveal state for spoilers in a message body.
 ///
@@ -44,7 +47,9 @@ impl Fonts {
         if style.block.is_some() {
             return self.mono.or(self.body);
         }
-        match (style.bold, style.italic) {
+        // Cited Quote forces italic composition even when `{i}` is off.
+        let italic = style.effective_italic();
+        match (style.bold, italic) {
             (true, true) => self.bold_italic.or(self.bold).or(self.italic).or(self.body),
             (true, false) => self.bold.or(self.body),
             (false, true) => self.italic.or(self.body),
@@ -70,7 +75,7 @@ pub fn measure(ui: &Ui, fonts: Fonts, source: &str, wrap_w: f32) -> f32 {
     if runs.is_empty() {
         return 0.0;
     }
-    layout(ui, fonts, &runs, wrap_w, None, 0, None).height
+    layout(ui, fonts, &runs, wrap_w, None, 0, None, None).height
 }
 
 /// Draw BFMD body at `origin`; returns height, clipboard text if Copy was clicked,
@@ -81,6 +86,8 @@ pub fn measure(ui: &Ui, fonts: Fonts, source: &str, wrap_w: f32) -> f32 {
 ///
 /// When `spoilers` is provided, `{sp}` runs stay hidden until clicked; the click
 /// inserts `(message_id, spoiler_index)` into `revealed` for the rest of the session.
+/// When a Cited Quote with a message id is clicked, `quote_jump` is set to that id
+/// so the chat list can scroll to the cited message (Discord-style reply jump).
 pub fn draw(
     ui: &Ui,
     fonts: Fonts,
@@ -90,6 +97,7 @@ pub fn draw(
     edited_suffix: &str,
     interaction_id: i64,
     spoilers: Option<SpoilerInteraction<'_>>,
+    quote_jump: &mut Option<i64>,
 ) -> DrawResult {
     let mut runs = bfmd::parse(source).runs;
     if !edited_suffix.is_empty() {
@@ -105,7 +113,16 @@ pub fn draw(
     if runs.is_empty() {
         return DrawResult::default();
     }
-    layout(ui, fonts, &runs, wrap_w, Some(origin), interaction_id, spoilers)
+    layout(
+        ui,
+        fonts,
+        &runs,
+        wrap_w,
+        Some(origin),
+        interaction_id,
+        spoilers,
+        Some(quote_jump),
+    )
 }
 
 fn layout(
@@ -116,6 +133,7 @@ fn layout(
     origin: Option<[f32; 2]>,
     interaction_id: i64,
     mut spoilers: Option<SpoilerInteraction<'_>>,
+    mut quote_jump: Option<&mut Option<i64>>,
 ) -> DrawResult {
     let wrap_w = wrap_w.max(8.0);
     let mut x = 0.0f32;
@@ -130,10 +148,27 @@ fn layout(
     let mut at_line_start = true;
     // Ordered item counters keyed by depth 1..=8.
     let mut ordered_counts = [0u32; 9];
+    // Open Cited Quote hit box: (message id, top y in window coordinates).
+    let mut open_quote: Option<(i64, f32)> = None;
+    let mut quote_hits: Vec<(i64, [f32; 2], [f32; 2])> = Vec::new();
+
+    let close_quote = |open: &mut Option<(i64, f32)>,
+                       hits: &mut Vec<(i64, [f32; 2], [f32; 2])>,
+                       y: f32,
+                       line_h: f32| {
+        if let (Some((id, top)), Some(origin)) = (open.take(), origin) {
+            hits.push((
+                id,
+                [origin[0], origin[1] + top],
+                [origin[0] + wrap_w, origin[1] + y + line_h.max(0.0)],
+            ));
+        }
+    };
 
     for (run_index, run) in runs.iter().enumerate() {
         let spoiler_id = spoiler_ids[run_index];
         if let Some(block) = &run.style.block {
+            close_quote(&mut open_quote, &mut quote_hits, y, line_h);
             if x > 0.0 || line_h > 0.0 {
                 y += line_h + LINE_GAP;
                 x = 0.0;
@@ -162,6 +197,19 @@ fn layout(
             continue;
         }
 
+        let quoting = run.style.cited_quote.is_some();
+        let cite_id = run.style.cite_message_id();
+        match (open_quote, cite_id) {
+            (Some((open_id, _)), Some(id)) if open_id == id => {}
+            _ => {
+                close_quote(&mut open_quote, &mut quote_hits, y, line_h);
+                if let (Some(_), Some(id)) = (origin, cite_id) {
+                    open_quote = Some((id, y));
+                }
+            }
+        }
+        let indent = if quoting { CITED_QUOTE_INDENT } else { 0.0 };
+
         if run.style.hr && !saw_hr {
             // Full-width rule for the paragraph while hr is on.
             if x > 0.0 {
@@ -189,7 +237,15 @@ fn layout(
 
         let font = fonts.pick(&run.style);
         let size = run.style.size_or_default();
-        let color = run_color(&run.style);
+        // Cited Quote defaults to muted unless `{c}` or a masked link sets the color.
+        let color = if run.style.cited_quote.is_some()
+            && run.style.color.is_none()
+            && run.style.link.is_none()
+        {
+            MUTED
+        } else {
+            run_color(&run.style)
+        };
         // A hidden spoiler must not paint the list glyph either.
         let list_marker_hidden = gate_for(&run.style, spoiler_id, spoilers.as_ref()).hidden;
 
@@ -228,6 +284,7 @@ fn layout(
                     &run.style,
                     &pending,
                     origin,
+                    indent,
                     &mut x,
                     &mut y,
                     &mut line_h,
@@ -238,6 +295,11 @@ fn layout(
                     spoilers.as_mut(),
                 );
                 pending.clear();
+                if quoting {
+                    if let Some(origin) = origin {
+                        draw_cited_quote_bar(ui, origin, y, line_h.max(size));
+                    }
+                }
                 y += line_h.max(size) + LINE_GAP;
                 x = 0.0;
                 line_h = 0.0;
@@ -260,18 +322,24 @@ fn layout(
             let hang = hanging_indent(&run.style);
             let candidate = format!("{pending}{word}");
             let width = skin::text_size(ui, font, size, &candidate)[0];
-            if x > hang
+            if x > indent + hang
                 && pending.is_empty()
                 && width > (wrap_w - x).max(8.0)
                 && !word.chars().all(|c| c.is_whitespace())
             {
                 // Word alone does not fit on remainder — new line first.
+                if quoting {
+                    if let Some(origin) = origin {
+                        draw_cited_quote_bar(ui, origin, y, line_h.max(size));
+                    }
+                }
                 y += line_h.max(size) + LINE_GAP;
                 x = hang;
                 line_h = 0.0;
             }
             let width_from_line = skin::text_size(ui, font, size, &format!("{pending}{word}"))[0];
-            if x + width_from_line > wrap_w && !pending.is_empty() {
+            let line_used = if x <= 0.0 { 0.0 } else { x - indent };
+            if indent + line_used + width_from_line > wrap_w && !pending.is_empty() {
                 flush_chunk(
                     ui,
                     font,
@@ -280,6 +348,7 @@ fn layout(
                     &run.style,
                     &pending,
                     origin,
+                    indent,
                     &mut x,
                     &mut y,
                     &mut line_h,
@@ -290,6 +359,11 @@ fn layout(
                     spoilers.as_mut(),
                 );
                 pending.clear();
+                if quoting {
+                    if let Some(origin) = origin {
+                        draw_cited_quote_bar(ui, origin, y, line_h.max(size));
+                    }
+                }
                 y += line_h.max(size) + LINE_GAP;
                 x = hang;
                 line_h = 0.0;
@@ -304,6 +378,7 @@ fn layout(
             &run.style,
             &pending,
             origin,
+            indent,
             &mut x,
             &mut y,
             &mut line_h,
@@ -313,7 +388,28 @@ fn layout(
             spoiler_id,
             spoilers.as_mut(),
         );
+        if quoting && line_h > 0.0 {
+            if let Some(origin) = origin {
+                draw_cited_quote_bar(ui, origin, y, line_h.max(size));
+            }
+        }
     }
+    close_quote(&mut open_quote, &mut quote_hits, y, line_h);
+
+    if let Some(origin) = origin {
+        for (idx, (id, min, max)) in quote_hits.iter().enumerate() {
+            let w = (max[0] - min[0]).max(8.0);
+            let h = (max[1] - min[1]).max(8.0);
+            ui.set_cursor_screen_pos(*min);
+            if ui.invisible_button(format!("cited-quote-{id}-{idx}-{}", origin[0] as i32), [w, h])
+            {
+                if let Some(jump) = quote_jump.as_mut() {
+                    **jump = Some(*id);
+                }
+            }
+        }
+    }
+
     DrawResult {
         height: y + line_h.max(0.0),
         copy,
@@ -342,9 +438,14 @@ fn begin_line(
     ordered_counts: &mut [u32; 9],
     hidden: bool,
 ) -> f32 {
+    let quote = if style.cited_quote.is_some() {
+        CITED_QUOTE_INDENT
+    } else {
+        0.0
+    };
     let Some(kind) = style.list_kind else {
         *ordered_counts = [0u32; 9];
-        return 0.0;
+        return quote;
     };
     let depth = style.list_depth_or_default().max(1);
     let nest = (depth as f32 - 1.0) * LIST_INDENT;
@@ -361,7 +462,7 @@ fn begin_line(
     };
     let marker_w = skin::text_size(ui, font, size, &marker)[0];
     if let Some(origin) = origin {
-        let pos = [origin[0] + nest, origin[1] + y];
+        let pos = [origin[0] + nest + quote, origin[1] + y];
         if hidden {
             let h = size.max(8.0);
             ui.get_window_draw_list()
@@ -373,7 +474,18 @@ fn begin_line(
             skin::text(ui, font, size, pos, color, &marker);
         }
     }
-    nest + marker_w
+    nest + marker_w + quote
+}
+
+fn draw_cited_quote_bar(ui: &Ui, origin: [f32; 2], y: f32, line_h: f32) {
+    let x = origin[0] + 1.0;
+    let y0 = origin[1] + y;
+    let y1 = y0 + line_h.max(1.0);
+    ui.get_window_draw_list()
+        .add_rect([x, y0], [x + CITED_QUOTE_BAR_W, y1], DIVIDER)
+        .filled(true)
+        .rounding(1.0)
+        .build();
 }
 
 fn layout_block(
@@ -622,6 +734,7 @@ fn flush_chunk(
     style: &Style,
     text: &str,
     origin: Option<[f32; 2]>,
+    indent: f32,
     x: &mut f32,
     y: &mut f32,
     line_h: &mut f32,
@@ -633,6 +746,9 @@ fn flush_chunk(
 ) {
     if text.is_empty() {
         return;
+    }
+    if *x <= 0.0 && indent > 0.0 {
+        *x = indent;
     }
     let measured = skin::text_size(ui, font, size, text);
     *line_h = (*line_h).max(measured[1].max(size));
