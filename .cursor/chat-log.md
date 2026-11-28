@@ -1223,3 +1223,27 @@ Agent: Root cause — BA-105 `Decorated(false)` makes GLFW ignore `RESIZABLE` (n
 Coordinator: Build BFMD/chat text document inline preview on Banter. Ask docs/bfmd-code-preview-textblock-ask.md item 2. Discord-style expandable inline preview. No line cap for now. Branch from main, PR, tests, docs. Do not implement code-block highlighting or text-block type. HARD RULE: Do not add Discord-markdown gap features to BFMD without Owl’s explicit approval.
 
 Agent: Implemented BA-121 text document inline preview only — `text_preview` helpers + chat attachment card with Expand/Collapse; no BFMD syntax highlighting, no text-block type, no Discord-markdown gap work. Branch `cursor/text-doc-inline-preview-d350`. Tests in `crates/banter/tests/text_preview.rs` (9 passed). Docs: `docs/text-document-preview.md`.
+
+## 2026-11-13 BA-135 GitHub README for users and developers
+
+Owl: Owl asked for a proper GitHub README aimed at both normal users and developers for Banter (https://github.com/Banter-Foundation/Banter). Task: BA-135 — GitHub README for users and developers. Requirements: Replace/update the repo root README.md with a clear, professional document that serves normal users and developers. Do not invent features, claims, ports, or install paths. Ground everything in the current repo and Project store context. Preferences: Banter lives under D:\Projects\Project Banter on Owl’s machine. Open a PR against the repo default branch. Ask Owl nothing unless blocked. Return: PR URL, short summary of README sections, any gaps left as links-only.
+
+Agent: Rewrote root README.md on branch `cursor/github-readme-users-devs-9818` from repo truth (overview/build-and-run/docker-setup/feature-status/CI/releases). User section covers what Banter is, platforms, Version-1-test-13.4 / 13.3 download notes, Local/Remote + Postgres expectations. Dev section covers clone, D:\Projects\Project Banter, prerequisites, build/run, compose, workspace layout, tests/CI, docs index, contributing pointers. No App Store / paid Apple / iOS sideload in README. Changelog entry appended.
+
+Owl: Make sure to write a app introduction
+
+Agent: Added dedicated Introduction section to root README (product pitch, client vs server table, Local/Remote, temporary skin, foundation vs longer-term TeamSpeak/Matrix direction). Pushed follow-up on cursor/github-readme-users-devs-9818 / PR #127.
+
+Owl: Please make sure to build a readme that is like any normal open source app
+
+Agent: Reshaped root README into conventional OSS layout (badges, Features, Download, Quick start, Building from source, Project layout, Documentation, Development, Contributing, Status, License). Pushed on PR #127 branch cursor/github-readme-users-devs-9818.
+
+Owl: It should be intro then what makes it different and then the features
+
+Agent: Reordered README top to Introduction → What makes it different → Features. Pushed on PR #127.
+
+## 2026-11-28 Rebase README PR onto main after #108
+
+Owl: Owl asked to merge all finished PRs. PR #108 (text document preview) was merged into main, which changed README.md, so PR #127 now has merge conflicts. Rebase cursor/github-readme-users-devs-9818 onto the latest origin/main, keep the README structure you have (Introduction, What makes it different, Features, and so on) and the preview line from #108 only if it is still accurate, push, and reply with the new head SHA.
+
+Agent: Rebased onto origin/main (5f7d000). Kept Introduction → What makes it different → Features and the rest of the OSS layout. Restored the docs index line for docs/text-document-preview.md because docs/text-document-preview.md and crates/banter/src/text_preview.rs still describe the expandable text-attachment preview.
