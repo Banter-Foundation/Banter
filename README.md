@@ -171,6 +171,7 @@ Module map: [docs/architecture.md](docs/architecture.md).
 | [docs/version.md](docs/version.md) | Release labels + protocol floors |
 | [docs/errors.md](docs/errors.md) | Stable `BANTER_*` codes |
 | [docs/bfmd.md](docs/bfmd.md) | Chat text formatting |
+| [docs/text-document-preview.md](docs/text-document-preview.md) | Discord-style expandable text attachment preview (BA-121) |
 | [docs/emote-library.md](docs/emote-library.md) | Emote / sticker / GIF packs |
 | [docs/chat-commands.md](docs/chat-commands.md) | Composer commands |
 | [docs/streaming.md](docs/streaming.md) | Voice / stream media |

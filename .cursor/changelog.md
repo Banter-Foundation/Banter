@@ -1,3 +1,7 @@
+## 2026-11-28 16:04:58 +00:00 [ubuntu] — Rebase README onto main after #108
+
+Rebased `cursor/github-readme-users-devs-9818` onto `main` after PR #108 (text document preview). Kept the README structure (Introduction, What makes it different, Features, …) and restored the docs-index line for `docs/text-document-preview.md`, which still matches the shipped expandable text-attachment preview.
+
 ## 2026-11-13 18:16:01 +00:00 [ubuntu] — README order: intro → different → features
 
 Reordered the top of the root README to **Introduction**, then **What makes it different** (local-first, your data, native client+server, foundation/temporary skin, BFMD), then **Features**. Rest of the OSS sections unchanged.

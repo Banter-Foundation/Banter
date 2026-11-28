@@ -1241,3 +1241,9 @@ Agent: Reshaped root README into conventional OSS layout (badges, Features, Down
 Owl: It should be intro then what makes it different and then the features
 
 Agent: Reordered README top to Introduction → What makes it different → Features. Pushed on PR #127.
+
+## 2026-11-28 Rebase README PR onto main after #108
+
+Owl: Owl asked to merge all finished PRs. PR #108 (text document preview) was merged into main, which changed README.md, so PR #127 now has merge conflicts. Rebase cursor/github-readme-users-devs-9818 onto the latest origin/main, keep the README structure you have (Introduction, What makes it different, Features, and so on) and the preview line from #108 only if it is still accurate, push, and reply with the new head SHA.
+
+Agent: Rebased onto origin/main (5f7d000). Kept Introduction → What makes it different → Features and the rest of the OSS layout. Restored the docs index line for docs/text-document-preview.md because docs/text-document-preview.md and crates/banter/src/text_preview.rs still describe the expandable text-attachment preview.
