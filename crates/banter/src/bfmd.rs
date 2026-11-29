@@ -4,6 +4,8 @@
 //! language, not CommonMark. Messages store BFMD source in `body`; plain text
 //! with no command groups is valid BFMD and round-trips unchanged.
 
+use std::collections::HashSet;
+
 use crate::bfmd_highlight::{self, HighlightLanguage, HighlightSpan};
 
 /// Default body size in points when `{s}` is unset (theme body).
@@ -480,6 +482,45 @@ fn match_subtext_line_prefix(bytes: &[u8], i: usize) -> Option<(usize, f32)> {
         j += 1;
     }
     Some((j, n))
+}
+
+/// Spoiler index for each run: spoiler runs (inline text, `{cb}` and `{tb}`
+/// blocks alike) are numbered 0, 1, 2… in document order; other runs are `None`.
+pub fn spoiler_ids(runs: &[Run]) -> Vec<Option<u32>> {
+    let mut next = 0u32;
+    runs.iter()
+        .map(|run| {
+            run.style.spoiler.then(|| {
+                let id = next;
+                next += 1;
+                id
+            })
+        })
+        .collect()
+}
+
+/// Whether a run is covered by a spoiler, and whether its Copy control is live.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpoilerGate {
+    pub hidden: bool,
+    pub copy_enabled: bool,
+}
+
+/// Reveal decision for one run. `revealed` holds `(message_id, spoiler_index)`;
+/// `None` means a non-interactive pass (measuring), where spoilers stay hidden.
+/// Copy is only available once the run is visible.
+pub fn spoiler_gate(
+    style: &Style,
+    spoiler_id: Option<u32>,
+    message_id: i64,
+    revealed: Option<&HashSet<(i64, u32)>>,
+) -> SpoilerGate {
+    let hidden = style.spoiler
+        && spoiler_id.is_some_and(|id| revealed.is_none_or(|set| !set.contains(&(message_id, id))));
+    SpoilerGate {
+        hidden,
+        copy_enabled: !hidden,
+    }
 }
 
 /// Plain visible text (commands stripped). Useful for search previews / mentions.

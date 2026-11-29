@@ -126,7 +126,7 @@ Document defaults (slots empty): theme foreground, theme body size (**16pt**), t
 | `tb` | block | bool | **Text block.** Like a code block but **no** language and **no** syntax highlighting — plain copyable text. `{tb}` / `{tb:t}` open; `{!tb}` / `{tb:f}` close. Same verbatim rules and Copy UI as `{cb}`. Setting `cb` replaces `tb` and vice versa (one block slot). |
 | `l` | link | quoted URL | **Masked link.** `{l:"https://example.com"}` sets the destination URL for following text until `{!l}` / `{!}` / a replacing `{l}`. The run **text** is the display label; the URL is not shown as the label. Only `http://` and `https://` are accepted (bad values skipped). Canonical write always quotes the URL. |
 
-| `sp` | spoiler | bool | Spoiler / reveal. `{sp}` == `{sp:t}` (flag). `{sp:f}` is the same as `{!sp}`. While the slot is on, message paint **hides** the run behind a clickable cover until the reader reveals it (session-local). Discord’s `\|\|…\|\|` is not accepted as source; use BFMD `{sp}`. |
+| `sp` | spoiler | bool | Spoiler / reveal. `{sp}` == `{sp:t}` (flag). `{sp:f}` is the same as `{!sp}`. While the slot is on, message paint **hides** the run behind a clickable cover until the reader reveals it (session-local). A spoiler also covers `{cb}` / `{tb}` blocks (§6.1). Discord’s `\|\|…\|\|` is not accepted as source; use BFMD `{sp}`. |
 | `st` | subtext | number | Subtext size in **points**. Must be `> 0`. `{st:12}` → subtext at 12pt (smaller/dimmed in chat paint). Size is **required** — `{st}` with no value is a bad value (skipped). `{!st}` clears subtext. While `{st}` is set, effective paint size is the subtext size (wins over `{s}` until `{!st}`). |
 
 **Heading size table** (effective pt when `{h:n}` is active and both `{s}` and `{st}` are unset):
@@ -155,8 +155,9 @@ While `{cb}` or `{tb}` is active, the parser enters **verbatim mode**:
 3. Escapes inside the body: `\<` → `<`, `\\` → `\`. Other `\` sequences drop the slash (with a diagnostic), same recovery spirit as §5.
 4. To include a literal close marker in the body, write `\<{!cb}>` (or `\<{!tb}>`).
 5. EOF still closes the block (no trailing close required).
+6. A spoiler (`{sp}`) that is on when a block opens hides the **whole block panel** (language label, body, and **Copy**) behind a single clickable cover until the reader reveals it (session-local, one reveal per spoiler run). While hidden, Copy is not available; it works again once revealed. Close the spoiler after the block: `<{sp}><{cb:rust}>…<{!cb}><{!sp}>`. A `{!sp}` inside the body is literal text (rule 2); `{!}` closes both.
 
-**Not Discord markdown.** There are no `` ``` `` fences. The only Discord-derived additions are the Owl-approved `{sp}` spoiler and `{st:N}` / `-#;N` subtext below; other Discord features are not implemented.
+**Not Discord markdown.** There are no `` ``` `` fences. The only Discord-derived additions are the Owl-approved `{sp}` spoiler, `{st:N}` / `-#;N` subtext, and masked links (`{l}` / `[label](url)`); other Discord features are not implemented.
 
 **Highlighting engine:** [syntect](https://github.com/trishume/syntect) 5.x with the default Sublime Text syntax pack (fancy-regex backend). Banter resolves `{cb:lang}` by token, file extension, or case-insensitive syntax name. Unknown languages render as plain monospace (no colors).
 
@@ -347,6 +348,19 @@ Parsed runs (line-prefix auto-clears at the newline):
 
 Bare Discord `-# bare` (no `;` + size) is **not** subtext and remains literal text.
 
+**Example M** — spoiler around a code block:
+
+Source:
+
+```
+<{sp}><{cb:rust}>fn secret() {}<{!cb}><{!sp}>after
+```
+
+Parsed runs:
+
+1. text `fn secret() {}` — `block = Code { language: Some("rust") }`, `{sp:true}` (painted as a cover with no Copy until revealed)
+2. text `after` — default
+
 ### 8. Errors and diagnostics
 
 The editor **must not refuse to open** a note because of parse errors. Recover:
@@ -436,11 +450,13 @@ These are **required unit tests**, inputs taken as exact source strings:
 20. `{sp}` / `{sp:t}` then `{!sp}` → spoiler on then off; `{sp:f}` clears; `{!}` clears spoiler with other slots.
 21. `{st:12}` then `{!st}` → subtext size 12 then default; `{st}` / `{st:0}` are bad values (slot unchanged).
 22. Line-prefix `-#;12 quiet\nnormal` → first run subtext 12 with visible `quiet\n`; second run default `normal`. Bare `-# bare` stays literal.
+23. `<{sp}><{cb:rust}>x<{!cb}><{!sp}>` and `<{sp}><{tb}>x<{!tb}><{!sp}>` → one block run each with spoiler on, then default text; `<{!sp}>` inside an open block body is literal text.
+24. A spoilered block is hidden and its Copy is disabled until its `(message_id, spoiler_index)` is revealed; spoiler indexes count inline and block spoiler runs together in document order (`bfmd::spoiler_ids`, `bfmd::spoiler_gate`). Non-spoiler blocks are never gated.
 
 ### 13. Out of scope for this format
 
 - Embedded images or board ink (those are **AGWF** documents or future `{img:"..."}` — do not add until specified here).
 - Macros, scripts, or arbitrary command execution. `{...}` is a **closed set of style commands**, not a programming language.
 - Nested / stacked values for the same slot.
-- Discord-markdown gap features (spoilers, subtext, `` ``` `` fences, etc.) unless Owl explicitly approves them.
+- Discord-markdown gap features (`` ``` `` fences, etc.) beyond the approved `{sp}` spoiler, `{st}` subtext, and masked links, unless Owl explicitly approves them.
 - Inline text-document attachment previews (separate feature; not part of `{cb}` / `{tb}`).

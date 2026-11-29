@@ -999,3 +999,12 @@ Owl-approved BFMD only: spoiler slot `{sp}` (click-to-reveal in message paint) a
 - New features: BFMD `{sp}` spoilers; BFMD `{st:N}` / `-#;N` sized subtext
 - Bug fixes: none
 - Other: none
+
+## 2026-11-29 06:32:41 +00:00 [ubuntu] — BFMD spoilers also hide code and text blocks
+
+Owl approved: a `{sp}` spoiler now also hides `{cb}` / `{tb}` blocks. A spoilered block paints as one cover over the whole panel until revealed (session-local, one reveal per spoiler run), and its Copy control is not available until then. Spoiler indexes now count inline and block spoiler runs together in document order. Pure logic lives in `bfmd::spoiler_ids` / `bfmd::spoiler_gate`; `bfmd_paint` uses it for inline runs and blocks.
+
+### Changelog
+- New features: `{sp}` hides `{cb}` / `{tb}` blocks and gates Copy until reveal
+- Bug fixes: none
+- Other: `docs/bfmd.md` (sp row, §6.1 rule 6, Example K, conformance 18-19, out-of-scope wording); tests in `crates/banter/tests/bfmd.rs`

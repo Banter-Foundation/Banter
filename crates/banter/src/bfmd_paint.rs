@@ -19,8 +19,8 @@ const BLOCK_FONT_PT: f32 = 14.0;
 
 /// Session reveal state for spoilers in a message body.
 ///
-/// Key is `(message_id, spoiler_index)` where `spoiler_index` counts inline
-/// spoiler runs in document order (0-based).
+/// Key is `(message_id, spoiler_index)` where `spoiler_index` counts spoiler
+/// runs — inline text, `{cb}`, and `{tb}` — in document order (0-based).
 pub struct SpoilerInteraction<'a> {
     pub message_id: i64,
     pub revealed: &'a mut HashSet<(i64, u32)>,
@@ -124,15 +124,17 @@ fn layout(
     let mut block_id = 0u32;
     let mut clicked_link = None;
     let mut hit_seq = 0u32;
-    let mut spoiler_index = 0u32;
+    let spoiler_ids = bfmd::spoiler_ids(runs);
 
-    for run in runs {
+    for (run_index, run) in runs.iter().enumerate() {
+        let spoiler_id = spoiler_ids[run_index];
         if let Some(block) = &run.style.block {
             if x > 0.0 || line_h > 0.0 {
                 y += line_h + LINE_GAP;
                 x = 0.0;
                 line_h = 0.0;
             }
+            let gate = gate_for(&run.style, spoiler_id, spoilers.as_ref());
             let (h, clicked) = layout_block(
                 ui,
                 fonts,
@@ -141,6 +143,9 @@ fn layout(
                 wrap_w,
                 origin.map(|o| [o[0], o[1] + y]),
                 block_id,
+                gate,
+                spoiler_id,
+                spoilers.as_mut(),
             );
             block_id = block_id.wrapping_add(1);
             if clicked.is_some() {
@@ -178,13 +183,6 @@ fn layout(
         let font = fonts.pick(&run.style);
         let size = run.style.size_or_default();
         let color = run_color(&run.style);
-        let spoiler_id = if run.style.spoiler {
-            let id = spoiler_index;
-            spoiler_index += 1;
-            Some(id)
-        } else {
-            None
-        };
 
         // Word-wrap within the run, carrying x across runs on the same line.
         let mut pending = String::new();
@@ -299,6 +297,9 @@ fn layout_block(
     wrap_w: f32,
     origin: Option<[f32; 2]>,
     id: u32,
+    gate: bfmd::SpoilerGate,
+    spoiler_id: Option<u32>,
+    spoilers: Option<&mut SpoilerInteraction<'_>>,
 ) -> (f32, Option<String>) {
     let font = fonts.mono.or(fonts.body);
     let size = BLOCK_FONT_PT;
@@ -353,6 +354,27 @@ fn layout_block(
     if let Some(origin) = origin {
         let min = origin;
         let max = [origin[0] + wrap_w, origin[1] + total_h];
+        if gate.hidden {
+            // Spoilered block: cover the whole panel; no body and no Copy until revealed.
+            let fill = if pointer_in(ui, min, max) {
+                CONTROL_HOVER
+            } else {
+                INPUT_BG
+            };
+            ui.get_window_draw_list()
+                .add_rect(min, max, fill)
+                .rounding(BLOCK_RADIUS)
+                .filled(true)
+                .build();
+            if let (Some(sid), Some(state)) = (spoiler_id, spoilers) {
+                ui.set_cursor_screen_pos(min);
+                let label = format!("bfmd-spoiler-block-{}-{}-{}", state.message_id, sid, id);
+                if ui.invisible_button(label, [max[0] - min[0], max[1] - min[1]]) {
+                    state.revealed.insert((state.message_id, sid));
+                }
+            }
+            return (total_h, None);
+        }
         let draw = ui.get_window_draw_list();
         draw.add_rect(min, max, CODE_BLOCK_BG)
             .filled(true)
@@ -412,7 +434,7 @@ fn layout_block(
             if hovered { CODE_BLOCK_BG } else { TEXT_SECONDARY },
             btn_label,
         );
-        if clicked {
+        if clicked && gate.copy_enabled {
             copy = Some(text.to_string());
         }
 
@@ -529,13 +551,7 @@ fn flush_chunk(
     *line_h = (*line_h).max(measured[1].max(size));
     if let Some(origin) = origin {
         let pos = [origin[0] + *x, origin[1] + *y];
-        let hidden = style.spoiler
-            && spoiler_id.is_some_and(|sid| {
-                spoilers
-                    .as_ref()
-                    .map(|s| !s.revealed.contains(&(s.message_id, sid)))
-                    .unwrap_or(true)
-            });
+        let hidden = gate_for(style, spoiler_id, spoilers.as_deref()).hidden;
         if hidden {
             let hit_w = measured[0].max(8.0);
             let hit_h = measured[1].max(size);
@@ -609,6 +625,19 @@ fn flush_chunk(
         }
     }
     *x += measured[0];
+}
+
+fn gate_for(
+    style: &Style,
+    spoiler_id: Option<u32>,
+    spoilers: Option<&SpoilerInteraction<'_>>,
+) -> bfmd::SpoilerGate {
+    bfmd::spoiler_gate(
+        style,
+        spoiler_id,
+        spoilers.map_or(0, |s| s.message_id),
+        spoilers.map(|s| &*s.revealed),
+    )
 }
 
 fn pointer_in(ui: &Ui, min: [f32; 2], max: [f32; 2]) -> bool {

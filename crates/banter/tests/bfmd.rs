@@ -590,3 +590,137 @@ fn subtext_line_prefix_clears_at_newline_inside_text_block() {
     assert_eq!(runs[1].style.subtext, None);
     assert_eq!(runs[1].style.block, Some(bfmd::Block::Text));
 }
+
+fn spoiler_runs(src: &str) -> Vec<bfmd::Run> {
+    bfmd::parse(src).runs
+}
+
+#[test]
+fn spoiler_wraps_code_block_run() {
+    let runs = spoiler_runs("<{sp}><{cb:rust}>fn x() {}<{!cb}><{!sp}>after");
+    assert_eq!(runs.len(), 2);
+    assert_eq!(
+        runs[0].style.block,
+        Some(bfmd::Block::Code {
+            language: Some("rust".into())
+        })
+    );
+    assert!(runs[0].style.spoiler);
+    assert_eq!(runs[0].text, "fn x() {}");
+    assert!(!runs[1].style.spoiler);
+    assert!(runs[1].style.block.is_none());
+    assert_eq!(runs[1].text, "after");
+}
+
+#[test]
+fn spoiler_wraps_text_block_run() {
+    let runs = spoiler_runs("<{sp}><{tb}>copy me<{!tb}><{!sp}>after");
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].style.block, Some(bfmd::Block::Text));
+    assert!(runs[0].style.spoiler);
+    assert_eq!(runs[0].text, "copy me");
+    assert!(!runs[1].style.spoiler);
+}
+
+#[test]
+fn spoiler_close_inside_block_body_is_literal() {
+    let runs = spoiler_runs("<{sp}><{cb}>a<{!sp}>b<{!cb}>");
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].text, "a<{!sp}>b");
+    assert!(runs[0].style.spoiler);
+}
+
+#[test]
+fn spoiler_block_round_trip_serialize() {
+    for src in [
+        "<{sp}><{cb:rust}>fn x() {}<{!cb}><{!sp}>after",
+        "<{sp}><{tb}>copy me<{!tb}><{!sp}>after",
+    ] {
+        let runs = spoiler_runs(src);
+        let again = bfmd::parse(&bfmd::serialize(&runs)).runs;
+        assert_eq!(runs.len(), again.len(), "{src}");
+        for (a, b) in runs.iter().zip(again.iter()) {
+            assert_eq!(a.text, b.text, "{src}");
+            assert_eq!(a.style.block, b.style.block, "{src}");
+            assert_eq!(a.style.spoiler, b.style.spoiler, "{src}");
+        }
+    }
+}
+
+#[test]
+fn spoiler_ids_count_block_and_inline_runs_in_document_order() {
+    let runs = spoiler_runs(
+        "<{sp}>a<{!sp}> mid <{sp}><{cb}>c<{!cb}><{!sp}> <{sp}><{tb}>t<{!tb}><{!sp}>",
+    );
+    let ids = bfmd::spoiler_ids(&runs);
+    assert_eq!(ids.len(), runs.len());
+    for (run, id) in runs.iter().zip(ids.iter()) {
+        assert_eq!(run.style.spoiler, id.is_some(), "{:?}", run.text);
+    }
+    let assigned: Vec<u32> = ids.iter().flatten().copied().collect();
+    assert_eq!(assigned, vec![0, 1, 2]);
+}
+
+#[test]
+fn spoiler_gate_hides_blocks_and_gates_copy_until_reveal() {
+    use std::collections::HashSet;
+    for src in [
+        "<{sp}><{cb:rust}>secret()<{!cb}><{!sp}>",
+        "<{sp}><{tb}>secret<{!tb}><{!sp}>",
+    ] {
+        let runs = spoiler_runs(src);
+        assert_eq!(runs.len(), 1, "{src}");
+        let ids = bfmd::spoiler_ids(&runs);
+        let id = ids[0];
+        assert_eq!(id, Some(0), "{src}");
+
+        let mut revealed: HashSet<(i64, u32)> = HashSet::new();
+        let gate = bfmd::spoiler_gate(&runs[0].style, id, 7, Some(&revealed));
+        assert!(gate.hidden, "{src}");
+        assert!(!gate.copy_enabled, "{src}");
+
+        let non_interactive = bfmd::spoiler_gate(&runs[0].style, id, 7, None);
+        assert!(non_interactive.hidden, "{src}");
+        assert!(!non_interactive.copy_enabled, "{src}");
+
+        revealed.insert((8, 0));
+        let other_message = bfmd::spoiler_gate(&runs[0].style, id, 7, Some(&revealed));
+        assert!(other_message.hidden, "{src}");
+        assert!(!other_message.copy_enabled, "{src}");
+
+        revealed.insert((7, 0));
+        let gate = bfmd::spoiler_gate(&runs[0].style, id, 7, Some(&revealed));
+        assert!(!gate.hidden, "{src}");
+        assert!(gate.copy_enabled, "{src}");
+    }
+}
+
+#[test]
+fn spoiler_gate_reveal_is_per_spoiler_run() {
+    use std::collections::HashSet;
+    let runs = spoiler_runs("<{sp}>inline<{!sp}> <{sp}><{cb}>block<{!cb}><{!sp}>");
+    let ids = bfmd::spoiler_ids(&runs);
+    let inline_idx = runs.iter().position(|r| r.style.block.is_none() && r.style.spoiler).unwrap();
+    let block_idx = runs.iter().position(|r| r.style.block.is_some()).unwrap();
+
+    let mut revealed: HashSet<(i64, u32)> = HashSet::new();
+    revealed.insert((1, ids[inline_idx].unwrap()));
+    assert!(!bfmd::spoiler_gate(&runs[inline_idx].style, ids[inline_idx], 1, Some(&revealed)).hidden);
+    let block_gate = bfmd::spoiler_gate(&runs[block_idx].style, ids[block_idx], 1, Some(&revealed));
+    assert!(block_gate.hidden);
+    assert!(!block_gate.copy_enabled);
+}
+
+#[test]
+fn non_spoiler_block_is_never_gated() {
+    use std::collections::HashSet;
+    let runs = spoiler_runs("<{cb:rust}>x()<{!cb}>");
+    let ids = bfmd::spoiler_ids(&runs);
+    assert_eq!(ids, vec![None]);
+    let revealed: HashSet<(i64, u32)> = HashSet::new();
+    for reveal in [None, Some(&revealed)] {
+        let gate = bfmd::spoiler_gate(&runs[0].style, ids[0], 1, reveal);
+        assert!(!gate.hidden);
+        assert!(gate.copy_enabled);
+    }
+}

@@ -1296,3 +1296,9 @@ Agent: Branch `cursor/bfmd-spoilers-subtext-fba0`. Spoiler `{sp}` / `{sp:t}` hid
 
 ### Summary
 Spoilers + sized subtext only; other Discord markdown gaps still Owl-gated.
+
+## 2026-11-29 BA-124 spoilers hide code and text blocks
+
+Owl: Owl approved: a {sp} spoiler must also hide code and text blocks. Write the failing test first in crates/banter/tests/bfmd.rs, covering a {sp}-wrapped {cb} and {tb} block (hidden behind the cover until reveal, Copy still gated by the reveal). Then implement it, update docs/bfmd.md (keep CRLF) and the changelog entry, rerun cargo test -p banter --test bfmd, and force-push with lease.
+
+Agent: Tests first (compile-failed on missing `bfmd::spoiler_ids` / `bfmd::spoiler_gate`), then implemented them in `bfmd.rs` and used them in `bfmd_paint.rs`: a spoilered block paints as one full-panel cover with no Copy until revealed. Docs, changelog, and features line updated. 46 tests passed.
