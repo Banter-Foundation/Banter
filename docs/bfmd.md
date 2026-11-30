@@ -212,6 +212,8 @@ Rules:
 
 **Emote tokens (not BFMD commands):** message bodies may include stable `:{e:ASSET_ID}:` tokens for custom library emotes. Display size follows the active `{e}` slot (default 22px). Stickers and GIFs are message media, not BFMD tokens.
 
+**Game profile mentions (not BFMD commands; Owl-approved):** Discord Message Formatting form `<@$GAME_ID>` (digits only). Stored/targeted by game id. When a Banter game profile exists, chat paint shows `@Name`; otherwise `@$GAME_ID`. Clicking the chip opens that game’s profile popout. User (`<@ID>`), role (`<@&ID>`), channel (`<#ID>`), slash-command, and guild-nav mention forms are **not** recognized (stay literal). Create/lookup via `POST|GET /v1/games` / `GET /v1/games/{id}`.
+
 **Subtext line-prefix (Banter chat sugar, Owl):** At the **start of a line** (beginning of the document or immediately after a newline), the marker `-#;<size>` opens subtext for the rest of that line. Exact form:
 
 - `-#;` (ASCII hyphen-minus, hash, semicolon)
@@ -643,3 +645,4 @@ These are **required unit tests**, inputs taken as exact source strings:
 - Discord list parity: Discord `1.` markers and Discord 2-space indent nesting are **not** BFMD authoring. Numbered lists and nesting use `{lk:o}` and `{ld}`.
 - Inline text-document attachment previews (separate feature; not part of `{cb}` / `{tb}`).
 - **Timestamps are approved** (Discord `<t:…>` and easy `@t[…]` only); the gap features above stay out of scope.
+- Other Discord mention types (user, role, channel, slash command, guild navigation) — game profile `<@$GAME_ID>` only unless separately approved.
