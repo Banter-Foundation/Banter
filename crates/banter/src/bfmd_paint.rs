@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use dear_imgui_rs::{fonts::FontId, Ui};
 
-use crate::bfmd::{self, Block, Run, Style};
+use crate::bfmd::{self, Block, ListKind, Run, Style};
 use crate::skin;
 use crate::theme::{
     CODE_BLOCK_BG, CODE_BLOCK_BORDER, CODE_BLOCK_HEADER, CONTROL_HOVER, DIVIDER, INPUT_BG, LINK,
@@ -12,6 +12,8 @@ use crate::theme::{
 };
 
 const LINE_GAP: f32 = 4.0;
+/// Horizontal step per list nesting level (`{ld}`).
+const LIST_INDENT: f32 = 20.0;
 const BLOCK_PAD: f32 = 8.0;
 const BLOCK_HEADER_H: f32 = 22.0;
 const BLOCK_RADIUS: f32 = 6.0;
@@ -125,6 +127,9 @@ fn layout(
     let mut clicked_link = None;
     let mut hit_seq = 0u32;
     let spoiler_ids = bfmd::spoiler_ids(runs);
+    let mut at_line_start = true;
+    // Ordered item counters keyed by depth 1..=8.
+    let mut ordered_counts = [0u32; 9];
 
     for (run_index, run) in runs.iter().enumerate() {
         let spoiler_id = spoiler_ids[run_index];
@@ -153,6 +158,7 @@ fn layout(
             }
             y += h + LINE_GAP;
             saw_hr = false;
+            at_line_start = true;
             continue;
         }
 
@@ -176,6 +182,7 @@ fn layout(
             }
             y += 16.0;
             saw_hr = true;
+            at_line_start = true;
         } else if !run.style.hr {
             saw_hr = false;
         }
@@ -183,12 +190,35 @@ fn layout(
         let font = fonts.pick(&run.style);
         let size = run.style.size_or_default();
         let color = run_color(&run.style);
+        // A hidden spoiler must not paint the list glyph either.
+        let list_marker_hidden = gate_for(&run.style, spoiler_id, spoilers.as_ref()).hidden;
 
         // Word-wrap within the run, carrying x across runs on the same line.
         let mut pending = String::new();
         let chars: Vec<char> = run.text.chars().collect();
         let mut i = 0usize;
         while i < chars.len() {
+            if at_line_start {
+                if chars[i] == '\n' {
+                    // Blank line: no list marker, do not advance ordered counts.
+                    if run.style.list_kind.is_none() {
+                        ordered_counts = [0u32; 9];
+                    }
+                } else {
+                    x = begin_line(
+                        ui,
+                        font,
+                        size,
+                        color,
+                        &run.style,
+                        origin,
+                        y,
+                        &mut ordered_counts,
+                        list_marker_hidden,
+                    );
+                }
+                at_line_start = false;
+            }
             if chars[i] == '\n' {
                 flush_chunk(
                     ui,
@@ -211,6 +241,7 @@ fn layout(
                 y += line_h.max(size) + LINE_GAP;
                 x = 0.0;
                 line_h = 0.0;
+                at_line_start = true;
                 i += 1;
                 continue;
             }
@@ -226,16 +257,17 @@ fn layout(
                 }
             }
             let word: String = chars[start..i].iter().collect();
+            let hang = hanging_indent(&run.style);
             let candidate = format!("{pending}{word}");
             let width = skin::text_size(ui, font, size, &candidate)[0];
-            if x > 0.0
+            if x > hang
                 && pending.is_empty()
-                && width > wrap_w - x
+                && width > (wrap_w - x).max(8.0)
                 && !word.chars().all(|c| c.is_whitespace())
             {
                 // Word alone does not fit on remainder — new line first.
                 y += line_h.max(size) + LINE_GAP;
-                x = 0.0;
+                x = hang;
                 line_h = 0.0;
             }
             let width_from_line = skin::text_size(ui, font, size, &format!("{pending}{word}"))[0];
@@ -259,7 +291,7 @@ fn layout(
                 );
                 pending.clear();
                 y += line_h.max(size) + LINE_GAP;
-                x = 0.0;
+                x = hang;
                 line_h = 0.0;
             }
             pending.push_str(&word);
@@ -287,6 +319,61 @@ fn layout(
         copy,
         clicked_link,
     }
+}
+
+fn hanging_indent(style: &Style) -> f32 {
+    let depth = style.list_depth_or_default();
+    if depth == 0 {
+        0.0
+    } else {
+        (depth as f32) * LIST_INDENT
+    }
+}
+
+/// Start a visual line: draw list marker if needed; return text x offset.
+fn begin_line(
+    ui: &Ui,
+    font: Option<FontId>,
+    size: f32,
+    color: [f32; 4],
+    style: &Style,
+    origin: Option<[f32; 2]>,
+    y: f32,
+    ordered_counts: &mut [u32; 9],
+    hidden: bool,
+) -> f32 {
+    let Some(kind) = style.list_kind else {
+        *ordered_counts = [0u32; 9];
+        return 0.0;
+    };
+    let depth = style.list_depth_or_default().max(1);
+    let nest = (depth as f32 - 1.0) * LIST_INDENT;
+    let marker = match kind {
+        ListKind::Unordered => "• ".to_string(),
+        ListKind::Ordered => {
+            let d = depth as usize;
+            for c in ordered_counts.iter_mut().skip(d + 1) {
+                *c = 0;
+            }
+            ordered_counts[d] = ordered_counts[d].saturating_add(1);
+            format!("{}. ", ordered_counts[d])
+        }
+    };
+    let marker_w = skin::text_size(ui, font, size, &marker)[0];
+    if let Some(origin) = origin {
+        let pos = [origin[0] + nest, origin[1] + y];
+        if hidden {
+            let h = size.max(8.0);
+            ui.get_window_draw_list()
+                .add_rect(pos, [pos[0] + marker_w.max(8.0), pos[1] + h], INPUT_BG)
+                .rounding(3.0)
+                .filled(true)
+                .build();
+        } else {
+            skin::text(ui, font, size, pos, color, &marker);
+        }
+    }
+    nest + marker_w
 }
 
 fn layout_block(

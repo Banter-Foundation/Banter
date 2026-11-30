@@ -1302,3 +1302,16 @@ Spoilers + sized subtext only; other Discord markdown gaps still Owl-gated.
 Owl: Owl approved: a {sp} spoiler must also hide code and text blocks. Write the failing test first in crates/banter/tests/bfmd.rs, covering a {sp}-wrapped {cb} and {tb} block (hidden behind the cover until reveal, Copy still gated by the reveal). Then implement it, update docs/bfmd.md (keep CRLF) and the changelog entry, rerun cargo test -p banter --test bfmd, and force-push with lease.
 
 Agent: Tests first (compile-failed on missing `bfmd::spoiler_ids` / `bfmd::spoiler_gate`), then implemented them in `bfmd.rs` and used them in `bfmd_paint.rs`: a spoilered block paints as one full-panel cover with no Copy until revealed. Docs, changelog, and features line updated. 46 tests passed.
+## 2026-11-09 BA-126 BFMD Discord-style lists → BFMD-native lists
+
+Owl: Implement Discord-style lists in BFMD — bulleted, numbered, nested only; no other Discord markdown.
+Owl: STOP copying Discord list syntax/behavior. Bulleted, numbered, nested must follow BFMD's own spec rules, not Discord.
+Owl: Basic (non-nested) bulleted and numbered lists: accept both BFMD-spec and common Markdown markers; nesting still BFMD-only.
+Owl: Standard Markdown list syntax for basic lists has a fixed default that cannot be changed. It only produces a normal bulleted list (dot-one / `-` style). It never produces a numbered list via Markdown. Numbered lists are BFMD-only. Nesting still BFMD rules, not Discord.
+
+Agent: Implemented `{lk:u}`/`{lk:o}` + `{ld:1..8}`; Markdown `-`/`*`/`+` at column 0 → unordered depth 1 only; `1.` literal; no indent nesting. Spec §6.1 + paint markers. Branch `cursor/bfmd-lists-b2d0`.
+
+### Summary
+- Markdown → fixed bullet-only flat lists.
+- BFMD `{lk:o}` + `{ld}` for numbered and nesting.
+- Differs from Discord: no `1.` authoring, no 2-space nest.
