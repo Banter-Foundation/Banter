@@ -1268,6 +1268,15 @@ HARD RULE: Do not add Discord-markdown gap features (spoilers, subtext, etc.) to
 
 Implemented BFMD `{cb}` / `{tb}` verbatim blocks with syntect highlighting for code and Copy UI for both. Spec updated in repo and store `docs/bfmd.md`. Text-document preview and Discord-markdown extras were not built.
 
+## 2026-11-09 BA-125 BFMD heading size table
+
+Owl: Implement BFMD heading size table for Banter. Make `{h:1}`…`{h:6}` apply a set font size from a table based on heading level. `{h}` is a prerequisite to size; not Discord `#` markers; do not add Discord markdown features; update docs/bfmd.md; open PR to main.
+
+Agent: Added HEADING_SIZE_PT [32,24,20,18,16,14]; Style::size_or_default uses explicit `{s}` then heading table then body 16pt. `{h}` does not write `{s}`. Spec + tests updated. Branch cursor/bfmd-heading-size-table-39c0.
+
+### Summary
+BFMD headings render at designated sizes from a level→pt table; `{s}` still overrides; no Discord hash markers.
+
 ## 2026-11-09 BA-129 BFMD masked links
 
 Owl: Implement BFMD masked links for Banter. Discord-style [label](url). Before the link opens, REQUIRED to display a pop-up showing the actual URL. Mandatory, not optional. This feature only. No other Discord markdown. Open PR to Banter main.
