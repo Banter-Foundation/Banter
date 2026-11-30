@@ -103,9 +103,9 @@ Inside quoted values, `\"` and `\\` are the only required escapes.
 
 ### 6. Commands (v1)
 
-Document defaults (slots empty): theme foreground, theme body size (**16pt**), theme font, not bold/italic/underline/strike, no highlight, align inherit (start), heading none.
+Document defaults (slots empty): theme foreground, theme body size (**16pt**), theme font, not bold/italic/underline/strike, no highlight, align inherit (start), heading none, not spoiler, not subtext.
 
-**Flag commands** (`b`, `i`, `u`, `k`, `hr`, `tb`): omitted value means `t`. `{b}` == `{b:t}`. `{b:f}` turns the slot off (same as `{!b}`).
+**Flag commands** (`b`, `i`, `u`, `k`, `hr`, `tb`, `sp`): omitted value means `t`. `{b}` == `{b:t}`. `{b:f}` turns the slot off (same as `{!b}`).
 
 | Name | Slot | Value | Effect |
 | --- | --- | --- | --- |
@@ -126,7 +126,10 @@ Document defaults (slots empty): theme foreground, theme body size (**16pt**), t
 | `tb` | block | bool | **Text block.** Like a code block but **no** language and **no** syntax highlighting — plain copyable text. `{tb}` / `{tb:t}` open; `{!tb}` / `{tb:f}` close. Same verbatim rules and Copy UI as `{cb}`. Setting `cb` replaces `tb` and vice versa (one block slot). |
 | `l` | link | quoted URL | **Masked link.** `{l:"https://example.com"}` sets the destination URL for following text until `{!l}` / `{!}` / a replacing `{l}`. The run **text** is the display label; the URL is not shown as the label. Only `http://` and `https://` are accepted (bad values skipped). Canonical write always quotes the URL. |
 
-**Heading size table** (effective pt when `{h:n}` is active and `{s}` is unset):
+| `sp` | spoiler | bool | Spoiler / reveal. `{sp}` == `{sp:t}` (flag). `{sp:f}` is the same as `{!sp}`. While the slot is on, message paint **hides** the run behind a clickable cover until the reader reveals it (session-local). A spoiler also covers `{cb}` / `{tb}` blocks (§6.1). Discord’s `\|\|…\|\|` is not accepted as source; use BFMD `{sp}`. |
+| `st` | subtext | number | Subtext size in **points**. Must be `> 0`. `{st:12}` → subtext at 12pt (smaller/dimmed in chat paint). Size is **required** — `{st}` with no value is a bad value (skipped). `{!st}` clears subtext. While `{st}` is set, effective paint size is the subtext size (wins over `{s}` until `{!st}`). |
+
+**Heading size table** (effective pt when `{h:n}` is active and both `{s}` and `{st}` are unset):
 
 | Level | Command | Size |
 | --- | --- | --- |
@@ -137,7 +140,7 @@ Document defaults (slots empty): theme foreground, theme body size (**16pt**), t
 | H5 | `{h:5}` | **16pt** |
 | H6 | `{h:6}` | **14pt** |
 
-**Close**: `{!s}` removes slot `s` (revert that property to default). `{!e}` restores the 22px emote default. `{!cb}` / `{!tb}` end the active block. `{!l}` clears the masked-link destination. `{!}` or `{!*}` clears **all** slots.
+**Close**: `{!s}` removes slot `s` (revert that property to default). `{!e}` restores the 22px emote default. `{!cb}` / `{!tb}` end the active block. `{!l}` clears the masked-link destination. `{!sp}` clears spoiler. `{!st}` clears subtext. `{!}` or `{!*}` clears **all** slots.
 
 **Masked-link sugar (Banter chat, Owl-approved):** Discord-style `[label](url)` is accepted in message bodies. Label must be non-empty and single-line; URL must be `http://` or `https://` with no spaces. Example: `[Banter](https://example.com)` → one run with text `Banter` and link `https://example.com`. Incomplete or non-http forms stay literal text. Canonical serialize uses `<{l:"…"}>…<{!l}>`.
 
@@ -152,14 +155,24 @@ While `{cb}` or `{tb}` is active, the parser enters **verbatim mode**:
 3. Escapes inside the body: `\<` → `<`, `\\` → `\`. Other `\` sequences drop the slash (with a diagnostic), same recovery spirit as §5.
 4. To include a literal close marker in the body, write `\<{!cb}>` (or `\<{!tb}>`).
 5. EOF still closes the block (no trailing close required).
+6. A spoiler (`{sp}`) that is on when a block opens hides the **whole block panel** (language label, body, and **Copy**) behind a single clickable cover until the reader reveals it (session-local, one reveal per spoiler run). While hidden, Copy is not available; it works again once revealed. Close the spoiler after the block: `<{sp}><{cb:rust}>…<{!cb}><{!sp}>`. A `{!sp}` inside the body is literal text (rule 2); `{!}` closes both.
 
-**Not Discord markdown.** There are no `` ``` `` fences and no spoilers/subtext/etc. — only these BFMD commands.
+**Not Discord markdown.** There are no `` ``` `` fences. The only Discord-derived additions are the Owl-approved `{sp}` spoiler, `{st:N}` / `-#;N` subtext, and masked links (`{l}` / `[label](url)`); other Discord features are not implemented.
 
 **Highlighting engine:** [syntect](https://github.com/trishume/syntect) 5.x with the default Sublime Text syntax pack (fancy-regex backend). Banter resolves `{cb:lang}` by token, file extension, or case-insensitive syntax name. Unknown languages render as plain monospace (no colors).
 
 **Supported languages (syntect default pack):** the pack ships **~75** syntaxes. Common tokens / extensions include: `rust`/`rs`, `python`/`py`, `javascript`/`js`, `typescript` (via JS when present), `c`, `c++`/`cpp`, `c#`/`cs`, `go`, `java`, `kotlin` (when present), `swift` (when present), `ruby`/`rb`, `php`, `html`, `css`, `json`, `yaml`/`yml`, `xml`, `sql`, `bash`/`sh`/`zsh`, `makefile`, `lua`, `perl`, `r`, `scala`, `haskell`/`hs`, `erlang`, `clojure`, `lisp`, `ocaml`, `pascal`, `diff`/`patch`, `markdown`/`md`, `latex`/`tex`, `objective-c`, and `Plain Text`. Call `banter::bfmd::supported_highlight_languages()` at runtime for the authoritative name + extension list (unit-tested to stay broad).
 
 **Emote tokens (not BFMD commands):** message bodies may include stable `:{e:ASSET_ID}:` tokens for custom library emotes. Display size follows the active `{e}` slot (default 22px). Stickers and GIFs are message media, not BFMD tokens.
+
+**Subtext line-prefix (Banter chat sugar, Owl):** At the **start of a line** (beginning of the document or immediately after a newline), the marker `-#;<size>` opens subtext for the rest of that line. Exact form:
+
+- `-#;` (ASCII hyphen-minus, hash, semicolon)
+- then a BFMD number `size` with `size > 0` (e.g. `12` or `12.5`)
+- then optional horizontal whitespace (` ` / tab), which is consumed and not shown
+- then the line body
+
+Example source line: `-#;12 this is subtext` → visible text `this is subtext` with `{st:12}` for that line only. The next line is normal unless it also starts with `-#;<size>`. **Discord’s bare `-# ` (no semicolon + size) is not subtext** and stays literal. Mid-line `-#;12` is literal. Canonical serialize of a subtext run uses `<{st:N}>…` groups, not the line-prefix.
 
 **Replace**: a new `set` for a name that is already active **closes the previous value and applies the new one**. No history of the old value is kept.
 
@@ -293,6 +306,61 @@ Parsed runs:
 2. text `docs` — `{l:"https://example.com/docs"}`
 3. text ` now` — default
 
+**Example J** — spoiler flag:
+
+Source:
+
+```
+<{sp}>secret<{!sp}>visible
+```
+
+Parsed runs:
+
+1. text `secret` — `{sp:true}`
+2. text `visible` — default (spoiler off)
+
+**Example K** — subtext BFMD slot:
+
+Source:
+
+```
+<{st:12}>caption<{!st}>body
+```
+
+Parsed runs:
+
+1. text `caption` — `{st:12}` (effective size 12pt, dimmed in chat paint)
+2. text `body` — default
+
+**Example L** — subtext line-prefix `-#;<size>` (Owl; size required):
+
+Source:
+
+```
+-#;12 quiet line
+normal
+```
+
+Parsed runs (line-prefix auto-clears at the newline):
+
+1. text `quiet line\n` — `{st:12}`
+2. text `normal` — default
+
+Bare Discord `-# bare` (no `;` + size) is **not** subtext and remains literal text.
+
+**Example M** — spoiler around a code block:
+
+Source:
+
+```
+<{sp}><{cb:rust}>fn secret() {}<{!cb}><{!sp}>after
+```
+
+Parsed runs:
+
+1. text `fn secret() {}` — `block = Code { language: Some("rust") }`, `{sp:true}` (painted as a cover with no Copy until revealed)
+2. text `after` — default
+
 ### 8. Errors and diagnostics
 
 The editor **must not refuse to open** a note because of parse errors. Recover:
@@ -348,6 +416,8 @@ Not in the v1 app cut. Exporters must read this table so the native format does 
 - `{cb:lang}` / `{cb}` → fenced Markdown code block (`` ```lang `` … `` ``` ``); unknown/empty lang → plain fence.
 - `{tb}` → fenced plain Markdown code block (no language) or an HTML `<pre>` in HTML-ish md mode.
 - `{l:"url"}` → Markdown `[label](url)` using the run text as label (lossy if URL had BFMD escapes).
+- `{sp}` → Discord-style `||…||` or HTML spoiler span (lossy).
+- `{st:n}` → smaller muted text / HTML `<small>`-like span at `n` pt (lossy). Line-prefix `-#;n` is Banter-only on read.
 - Command groups themselves are never written to the export.
 
 **DOCX**
@@ -377,11 +447,16 @@ These are **required unit tests**, inputs taken as exact source strings:
 17. Clicking a masked link requires a confirm popup that shows the real URL before any open (product rule; UI).
 18. `{h:1}`…`{h:6}` with `{s}` unset → effective sizes 32 / 24 / 20 / 18 / 16 / 14 pt; `{s}` slot remains empty.
 19. `{h:1}` then `{s:28}` then `{!s}` then `{!h}` → effective sizes 32 → 28 → 32 → 16; `{s}` overrides the table and `{!s}` restores the table while heading remains.
+20. `{sp}` / `{sp:t}` then `{!sp}` → spoiler on then off; `{sp:f}` clears; `{!}` clears spoiler with other slots.
+21. `{st:12}` then `{!st}` → subtext size 12 then default; `{st}` / `{st:0}` are bad values (slot unchanged).
+22. Line-prefix `-#;12 quiet\nnormal` → first run subtext 12 with visible `quiet\n`; second run default `normal`. Bare `-# bare` stays literal.
+23. `<{sp}><{cb:rust}>x<{!cb}><{!sp}>` and `<{sp}><{tb}>x<{!tb}><{!sp}>` → one block run each with spoiler on, then default text; `<{!sp}>` inside an open block body is literal text.
+24. A spoilered block is hidden and its Copy is disabled until its `(message_id, spoiler_index)` is revealed; spoiler indexes count inline and block spoiler runs together in document order (`bfmd::spoiler_ids`, `bfmd::spoiler_gate`). Non-spoiler blocks are never gated.
 
 ### 13. Out of scope for this format
 
 - Embedded images or board ink (those are **AGWF** documents or future `{img:"..."}` — do not add until specified here).
 - Macros, scripts, or arbitrary command execution. `{...}` is a **closed set of style commands**, not a programming language.
 - Nested / stacked values for the same slot.
-- Discord-markdown gap features (spoilers, subtext, `` ``` `` fences, etc.) unless Owl explicitly approves them.
+- Discord-markdown gap features (`` ``` `` fences, etc.) beyond the approved `{sp}` spoiler, `{st}` subtext, and masked links, unless Owl explicitly approves them.
 - Inline text-document attachment previews (separate feature; not part of `{cb}` / `{tb}`).

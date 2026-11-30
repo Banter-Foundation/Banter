@@ -1,12 +1,14 @@
 //! ImGui drawing helpers for BFMD runs in chat message rows.
 
+use std::collections::HashSet;
+
 use dear_imgui_rs::{fonts::FontId, Ui};
 
 use crate::bfmd::{self, Block, Run, Style};
 use crate::skin;
 use crate::theme::{
-    CODE_BLOCK_BG, CODE_BLOCK_BORDER, CODE_BLOCK_HEADER, DIVIDER, LINK, MUTED, TEXT_NORMAL,
-    TEXT_SECONDARY,
+    CODE_BLOCK_BG, CODE_BLOCK_BORDER, CODE_BLOCK_HEADER, CONTROL_HOVER, DIVIDER, INPUT_BG, LINK,
+    MUTED, TEXT_NORMAL, TEXT_SECONDARY,
 };
 
 const LINE_GAP: f32 = 4.0;
@@ -14,6 +16,15 @@ const BLOCK_PAD: f32 = 8.0;
 const BLOCK_HEADER_H: f32 = 22.0;
 const BLOCK_RADIUS: f32 = 6.0;
 const BLOCK_FONT_PT: f32 = 14.0;
+
+/// Session reveal state for spoilers in a message body.
+///
+/// Key is `(message_id, spoiler_index)` where `spoiler_index` counts spoiler
+/// runs — inline text, `{cb}`, and `{tb}` — in document order (0-based).
+pub struct SpoilerInteraction<'a> {
+    pub message_id: i64,
+    pub revealed: &'a mut HashSet<(i64, u32)>,
+}
 
 /// Fonts available for BFMD runs. Missing italic falls back to body; bold to bold_font.
 #[derive(Clone, Copy)]
@@ -57,7 +68,7 @@ pub fn measure(ui: &Ui, fonts: Fonts, source: &str, wrap_w: f32) -> f32 {
     if runs.is_empty() {
         return 0.0;
     }
-    layout(ui, fonts, &runs, wrap_w, None, 0).height
+    layout(ui, fonts, &runs, wrap_w, None, 0, None).height
 }
 
 /// Draw BFMD body at `origin`; returns height, clipboard text if Copy was clicked,
@@ -65,6 +76,9 @@ pub fn measure(ui: &Ui, fonts: Fonts, source: &str, wrap_w: f32) -> f32 {
 ///
 /// `interaction_id` namespaces invisible hit buttons (use the message id).
 /// Clicking a link only reports `clicked_link` — it does **not** navigate.
+///
+/// When `spoilers` is provided, `{sp}` runs stay hidden until clicked; the click
+/// inserts `(message_id, spoiler_index)` into `revealed` for the rest of the session.
 pub fn draw(
     ui: &Ui,
     fonts: Fonts,
@@ -73,6 +87,7 @@ pub fn draw(
     wrap_w: f32,
     edited_suffix: &str,
     interaction_id: i64,
+    spoilers: Option<SpoilerInteraction<'_>>,
 ) -> DrawResult {
     let mut runs = bfmd::parse(source).runs;
     if !edited_suffix.is_empty() {
@@ -88,7 +103,7 @@ pub fn draw(
     if runs.is_empty() {
         return DrawResult::default();
     }
-    layout(ui, fonts, &runs, wrap_w, Some(origin), interaction_id)
+    layout(ui, fonts, &runs, wrap_w, Some(origin), interaction_id, spoilers)
 }
 
 fn layout(
@@ -98,6 +113,7 @@ fn layout(
     wrap_w: f32,
     origin: Option<[f32; 2]>,
     interaction_id: i64,
+    mut spoilers: Option<SpoilerInteraction<'_>>,
 ) -> DrawResult {
     let wrap_w = wrap_w.max(8.0);
     let mut x = 0.0f32;
@@ -108,14 +124,17 @@ fn layout(
     let mut block_id = 0u32;
     let mut clicked_link = None;
     let mut hit_seq = 0u32;
+    let spoiler_ids = bfmd::spoiler_ids(runs);
 
-    for run in runs {
+    for (run_index, run) in runs.iter().enumerate() {
+        let spoiler_id = spoiler_ids[run_index];
         if let Some(block) = &run.style.block {
             if x > 0.0 || line_h > 0.0 {
                 y += line_h + LINE_GAP;
                 x = 0.0;
                 line_h = 0.0;
             }
+            let gate = gate_for(&run.style, spoiler_id, spoilers.as_ref());
             let (h, clicked) = layout_block(
                 ui,
                 fonts,
@@ -124,6 +143,9 @@ fn layout(
                 wrap_w,
                 origin.map(|o| [o[0], o[1] + y]),
                 block_id,
+                gate,
+                spoiler_id,
+                spoilers.as_mut(),
             );
             block_id = block_id.wrapping_add(1);
             if clicked.is_some() {
@@ -160,11 +182,7 @@ fn layout(
 
         let font = fonts.pick(&run.style);
         let size = run.style.size_or_default();
-        let color = if run.style.link.is_some() && run.style.color.is_none() {
-            LINK
-        } else {
-            run.style.color.map(|c| c.to_imgui()).unwrap_or(TEXT_NORMAL)
-        };
+        let color = run_color(&run.style);
 
         // Word-wrap within the run, carrying x across runs on the same line.
         let mut pending = String::new();
@@ -186,6 +204,8 @@ fn layout(
                     interaction_id,
                     &mut hit_seq,
                     &mut clicked_link,
+                    spoiler_id,
+                    spoilers.as_mut(),
                 );
                 pending.clear();
                 y += line_h.max(size) + LINE_GAP;
@@ -234,6 +254,8 @@ fn layout(
                     interaction_id,
                     &mut hit_seq,
                     &mut clicked_link,
+                    spoiler_id,
+                    spoilers.as_mut(),
                 );
                 pending.clear();
                 y += line_h.max(size) + LINE_GAP;
@@ -256,6 +278,8 @@ fn layout(
             interaction_id,
             &mut hit_seq,
             &mut clicked_link,
+            spoiler_id,
+            spoilers.as_mut(),
         );
     }
     DrawResult {
@@ -273,6 +297,9 @@ fn layout_block(
     wrap_w: f32,
     origin: Option<[f32; 2]>,
     id: u32,
+    gate: bfmd::SpoilerGate,
+    spoiler_id: Option<u32>,
+    spoilers: Option<&mut SpoilerInteraction<'_>>,
 ) -> (f32, Option<String>) {
     let font = fonts.mono.or(fonts.body);
     let size = BLOCK_FONT_PT;
@@ -327,6 +354,27 @@ fn layout_block(
     if let Some(origin) = origin {
         let min = origin;
         let max = [origin[0] + wrap_w, origin[1] + total_h];
+        if gate.hidden {
+            // Spoilered block: cover the whole panel; no body and no Copy until revealed.
+            let fill = if pointer_in(ui, min, max) {
+                CONTROL_HOVER
+            } else {
+                INPUT_BG
+            };
+            ui.get_window_draw_list()
+                .add_rect(min, max, fill)
+                .rounding(BLOCK_RADIUS)
+                .filled(true)
+                .build();
+            if let (Some(sid), Some(state)) = (spoiler_id, spoilers) {
+                ui.set_cursor_screen_pos(min);
+                let label = format!("bfmd-spoiler-block-{}-{}-{}", state.message_id, sid, id);
+                if ui.invisible_button(label, [max[0] - min[0], max[1] - min[1]]) {
+                    state.revealed.insert((state.message_id, sid));
+                }
+            }
+            return (total_h, None);
+        }
         let draw = ui.get_window_draw_list();
         draw.add_rect(min, max, CODE_BLOCK_BG)
             .filled(true)
@@ -386,7 +434,7 @@ fn layout_block(
             if hovered { CODE_BLOCK_BG } else { TEXT_SECONDARY },
             btn_label,
         );
-        if clicked {
+        if clicked && gate.copy_enabled {
             copy = Some(text.to_string());
         }
 
@@ -464,6 +512,20 @@ fn wrap_spans(
     out.push(row);
 }
 
+fn run_color(style: &Style) -> [f32; 4] {
+    if let Some(c) = style.color {
+        return c.to_imgui();
+    }
+    if style.link.is_some() {
+        return LINK;
+    }
+    if style.is_subtext() {
+        MUTED
+    } else {
+        TEXT_NORMAL
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn flush_chunk(
     ui: &Ui,
@@ -479,6 +541,8 @@ fn flush_chunk(
     interaction_id: i64,
     hit_seq: &mut u32,
     clicked_link: &mut Option<String>,
+    spoiler_id: Option<u32>,
+    spoilers: Option<&mut SpoilerInteraction<'_>>,
 ) {
     if text.is_empty() {
         return;
@@ -487,46 +551,96 @@ fn flush_chunk(
     *line_h = (*line_h).max(measured[1].max(size));
     if let Some(origin) = origin {
         let pos = [origin[0] + *x, origin[1] + *y];
-        if let Some(bg) = style.background {
+        let hidden = gate_for(style, spoiler_id, spoilers.as_deref()).hidden;
+        if hidden {
+            let hit_w = measured[0].max(8.0);
+            let hit_h = measured[1].max(size);
+            let max = [pos[0] + hit_w, pos[1] + hit_h];
+            let fill = if pointer_in(ui, pos, max) {
+                CONTROL_HOVER
+            } else {
+                INPUT_BG
+            };
             ui.get_window_draw_list()
-                .add_rect(
-                    pos,
-                    [pos[0] + measured[0], pos[1] + measured[1]],
-                    bg.to_imgui(),
-                )
+                .add_rect(pos, max, fill)
+                .rounding(3.0)
                 .filled(true)
                 .build();
-        }
-        skin::text(ui, font, size, pos, color, text);
-        let underline = style.underline || style.link.is_some();
-        if underline {
-            let uy = pos[1] + measured[1] - 2.0;
-            ui.get_window_draw_list()
-                .add_line([pos[0], uy], [pos[0] + measured[0], uy], color)
-                .thickness(1.0)
-                .build();
-        }
-        if style.strike {
-            let sy = pos[1] + measured[1] * 0.5;
-            ui.get_window_draw_list()
-                .add_line([pos[0], sy], [pos[0] + measured[0], sy], color)
-                .thickness(1.0)
-                .build();
-        }
-        if let Some(url) = style.link.as_ref() {
-            // Hit target only — never open from paint; UI shows confirm popup first.
-            ui.set_cursor_screen_pos(pos);
-            let id = format!("##bfmd-link-{interaction_id}-{hit_seq}");
-            *hit_seq = hit_seq.saturating_add(1);
-            if ui.invisible_button(&id, [measured[0].max(1.0), measured[1].max(1.0)]) {
-                if clicked_link.is_none() {
-                    if let Some(pending) = bfmd::pending_masked_link_open(url) {
-                        *clicked_link = Some(pending);
-                    }
+            if let (Some(sid), Some(state)) = (spoiler_id, spoilers) {
+                // Invisible hit target; click reveals for this session.
+                // Pixel position keeps wrapped chunks of one spoiler run unique.
+                ui.set_cursor_screen_pos(pos);
+                let label = format!(
+                    "bfmd-spoiler-{}-{}-{}-{}",
+                    state.message_id,
+                    sid,
+                    pos[0] as i32,
+                    pos[1] as i32
+                );
+                if ui.invisible_button(label, [hit_w, hit_h]) {
+                    state.revealed.insert((state.message_id, sid));
                 }
             }
-            skin::item_tooltip(ui, font, url);
+        } else {
+            if let Some(bg) = style.background {
+                ui.get_window_draw_list()
+                    .add_rect(
+                        pos,
+                        [pos[0] + measured[0], pos[1] + measured[1]],
+                        bg.to_imgui(),
+                    )
+                    .filled(true)
+                    .build();
+            }
+            skin::text(ui, font, size, pos, color, text);
+            let underline = style.underline || style.link.is_some();
+            if underline {
+                let uy = pos[1] + measured[1] - 2.0;
+                ui.get_window_draw_list()
+                    .add_line([pos[0], uy], [pos[0] + measured[0], uy], color)
+                    .thickness(1.0)
+                    .build();
+            }
+            if style.strike {
+                let sy = pos[1] + measured[1] * 0.5;
+                ui.get_window_draw_list()
+                    .add_line([pos[0], sy], [pos[0] + measured[0], sy], color)
+                    .thickness(1.0)
+                    .build();
+            }
+            if let Some(url) = style.link.as_ref() {
+                // Hit target only — never open from paint; UI shows confirm popup first.
+                ui.set_cursor_screen_pos(pos);
+                let id = format!("##bfmd-link-{interaction_id}-{hit_seq}");
+                *hit_seq = hit_seq.saturating_add(1);
+                if ui.invisible_button(&id, [measured[0].max(1.0), measured[1].max(1.0)]) {
+                    if clicked_link.is_none() {
+                        if let Some(pending) = bfmd::pending_masked_link_open(url) {
+                            *clicked_link = Some(pending);
+                        }
+                    }
+                }
+                skin::item_tooltip(ui, font, url);
+            }
         }
     }
     *x += measured[0];
+}
+
+fn gate_for(
+    style: &Style,
+    spoiler_id: Option<u32>,
+    spoilers: Option<&SpoilerInteraction<'_>>,
+) -> bfmd::SpoilerGate {
+    bfmd::spoiler_gate(
+        style,
+        spoiler_id,
+        spoilers.map_or(0, |s| s.message_id),
+        spoilers.map(|s| &*s.revealed),
+    )
+}
+
+fn pointer_in(ui: &Ui, min: [f32; 2], max: [f32; 2]) -> bool {
+    let p = ui.io().mouse_pos();
+    p[0] >= min[0] && p[0] <= max[0] && p[1] >= min[1] && p[1] <= max[1]
 }
