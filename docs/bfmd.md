@@ -124,8 +124,13 @@ Document defaults (slots empty): theme foreground, theme body size (**16pt**), t
 | `hr` | rule | bool | Horizontal rule. `{hr}` == `{hr:t}` (flag; omitted value means `t`). `{hr:f}` is the same as `{!hr}`. While the slot is on, the renderer draws a full-width rule for that paragraph (theme `border`, or the active `{c}` if set). Keep the style-map model; this is not HTML `<hr>`. |
 | `cb` | block | ident / quoted / omitted | **Code block.** Opens a verbatim region until `{!cb}`, `{!}`, or a replacing `{cb}` / `{tb}`. Optional language token (e.g. `{cb:rust}`, `{cb:js}`) drives syntect highlighting. `{cb}` with no value is a monospace code block with no language. Body text is **not** BFMD-parsed (only `\<` and `\\` escapes apply). Banter draws a boxed panel with a **Copy** control. |
 | `tb` | block | bool | **Text block.** Like a code block but **no** language and **no** syntax highlighting — plain copyable text. `{tb}` / `{tb:t}` open; `{!tb}` / `{tb:f}` close. Same verbatim rules and Copy UI as `{cb}`. Setting `cb` replaces `tb` and vice versa (one block slot). |
+| `l` | link | quoted URL | **Masked link.** `{l:"https://example.com"}` sets the destination URL for following text until `{!l}` / `{!}` / a replacing `{l}`. The run **text** is the display label; the URL is not shown as the label. Only `http://` and `https://` are accepted (bad values skipped). Canonical write always quotes the URL. |
 
-**Close**: `{!s}` removes slot `s` (revert that property to default). `{!e}` restores the 22px emote default. `{!cb}` / `{!tb}` end the active block. `{!}` or `{!*}` clears **all** slots.
+**Close**: `{!s}` removes slot `s` (revert that property to default). `{!e}` restores the 22px emote default. `{!cb}` / `{!tb}` end the active block. `{!l}` clears the masked-link destination. `{!}` or `{!*}` clears **all** slots.
+
+**Masked-link sugar (Banter chat, Owl-approved):** Discord-style `[label](url)` is accepted in message bodies. Label must be non-empty and single-line; URL must be `http://` or `https://` with no spaces. Example: `[Banter](https://example.com)` → one run with text `Banter` and link `https://example.com`. Incomplete or non-http forms stay literal text. Canonical serialize uses `<{l:"…"}>…<{!l}>`.
+
+**Mandatory URL confirm (product rule):** Clicking a masked link **must not** open the destination immediately. Banter shows a confirm popup that displays the **actual destination URL**, with Cancel / Open. Navigation happens only after Open. This is required for both BFMD `{l}` and Discord sugar forms.
 
 ### 6.1 Code / text blocks (verbatim)
 
@@ -234,6 +239,33 @@ paste this somewhere
 
 Parsed runs: one run with `block = Text`.
 
+**Example H** — masked link (BFMD command):
+
+Source:
+
+```
+<{l:"https://example.com"}>Banter<{!l}> site
+```
+
+Parsed runs:
+
+1. text `Banter` — `{l:"https://example.com"}`
+2. text ` site` — default (link off)
+
+**Example I** — masked link (Discord sugar):
+
+Source:
+
+```
+see [docs](https://example.com/docs) now
+```
+
+Parsed runs:
+
+1. text `see ` — default
+2. text `docs` — `{l:"https://example.com/docs"}`
+3. text ` now` — default
+
 ### 8. Errors and diagnostics
 
 The editor **must not refuse to open** a note because of parse errors. Recover:
@@ -288,6 +320,7 @@ Not in the v1 app cut. Exporters must read this table so the native format does 
 - `{hr}` → Markdown `---` / HTML `<hr>` (lossy).
 - `{cb:lang}` / `{cb}` → fenced Markdown code block (`` ```lang `` … `` ``` ``); unknown/empty lang → plain fence.
 - `{tb}` → fenced plain Markdown code block (no language) or an HTML `<pre>` in HTML-ish md mode.
+- `{l:"url"}` → Markdown `[label](url)` using the run text as label (lossy if URL had BFMD escapes).
 - Command groups themselves are never written to the export.
 
 **DOCX**
@@ -312,6 +345,9 @@ These are **required unit tests**, inputs taken as exact source strings:
 12. `<{cb:js}>let x = <{b:t}>not bold<{!cb}>` → body text contains the literal `<{b:t}>`; bold is not applied.
 13. `<{tb}>\ncopy me\n<{!tb}>` → one text-block run with no language / no highlighting.
 14. `\<{!cb}>` inside an open `{cb}` body is literal `<{!cb}>` and does not close the block.
+15. `<{l:"https://example.com"}>Banter<{!l}>` → one link run (`Banter` + URL) then default text after close.
+16. `[Banter](https://example.com)` sugar → same link run as (15); `[x](javascript:1)` stays literal.
+17. Clicking a masked link requires a confirm popup that shows the real URL before any open (product rule; UI).
 
 ### 13. Out of scope for this format
 

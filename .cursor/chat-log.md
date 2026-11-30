@@ -1267,3 +1267,14 @@ HARD RULE: Do not add Discord-markdown gap features (spoilers, subtext, etc.) to
 ## Summary
 
 Implemented BFMD `{cb}` / `{tb}` verbatim blocks with syntect highlighting for code and Copy UI for both. Spec updated in repo and store `docs/bfmd.md`. Text-document preview and Discord-markdown extras were not built.
+
+## 2026-11-09 BA-129 BFMD masked links
+
+Owl: Implement BFMD masked links for Banter. Discord-style [label](url). Before the link opens, REQUIRED to display a pop-up showing the actual URL. Mandatory, not optional. This feature only. No other Discord markdown. Open PR to Banter main.
+
+Agent: Implemented BFMD `{l:"https://…"}` + Discord sugar `[label](url)`; click opens Modal::OpenMaskedLink with real URL + Cancel/Open; no other Discord markdown. Branch cursor/bfmd-masked-links-6317. Tests 25 passed (`cargo test -p banter --test bfmd`).
+
+### Summary
+- Masked links only (Owl-approved). Mandatory URL confirm popup before open.
+
+Agent: PR https://github.com/Banter-Foundation/Banter/pull/114 opened on cursor/bfmd-masked-links-6317.
