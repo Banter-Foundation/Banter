@@ -64,6 +64,9 @@ Adds **Cited Quote** (not “block quote”): BFMD `{cq}` / `{cq:MESSAGE_ID}` wi
 ## 2026-11-09 00:55:37 +00:00 [ubuntu] — BFMD lists (BA-126)
 
 BFMD gains list slots `{lk:u}`/`{lk:o}` and nesting `{ld:1..8}`. Flat Markdown `-`/`*`/`+` at column 0 maps to unordered depth-1 only (fixed bullet; never numbered; never indent-nest). Numbered lists and nesting are BFMD-only. Parser + ImGui paint updated; `docs/bfmd.md` §6.1 documents rules vs Discord.
+## 2026-11-09 01:13:31 +00:00 [ubuntu] — BFMD timestamps (Discord + easy @t[])
+
+Owl-approved timestamps only (BA-130). Discord `<t:unix:style>` with flags `t T d D f F R` (default `f`), plus easy plain-text `@t[YYYY-MM-DD HH:MM…]` with clear marker and grammar to avoid false positives. Inline objects (not paint slots); reader-local formatting; relative `R`; canonical serialize always Discord form. Docs: `docs/bfmd.md` §6.1. Tests: 32 bfmd integration passed.
 
 ## 2026-11-08 02:45:00 -05:00 [ubuntu] — OBS-style interactive encode presets
 

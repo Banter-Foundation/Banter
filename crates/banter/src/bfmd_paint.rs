@@ -4,6 +4,8 @@ use std::collections::HashSet;
 
 use dear_imgui_rs::{fonts::FontId, Ui};
 
+use chrono::Local;
+
 use crate::bfmd::{self, Block, ListKind, Run, Style};
 use crate::skin;
 use crate::theme::{
@@ -107,6 +109,7 @@ pub fn draw(
             runs.push(Run {
                 text: edited_suffix.to_string(),
                 style: Style::default(),
+                timestamp: None,
             });
         }
     }
@@ -151,6 +154,8 @@ fn layout(
     // Open Cited Quote hit box: (message id, top y in window coordinates).
     let mut open_quote: Option<(i64, f32)> = None;
     let mut quote_hits: Vec<(i64, [f32; 2], [f32; 2])> = Vec::new();
+
+    let now_unix = Local::now().timestamp();
 
     let close_quote = |open: &mut Option<(i64, f32)>,
                        hits: &mut Vec<(i64, [f32; 2], [f32; 2])>,
@@ -237,8 +242,11 @@ fn layout(
 
         let font = fonts.pick(&run.style);
         let size = run.style.size_or_default();
-        // Cited Quote defaults to muted unless `{c}` or a masked link sets the color.
-        let color = if run.style.cited_quote.is_some()
+        // Timestamps use muted when no explicit `{c}` is set; Cited Quote
+        // stays muted unless `{c}` or a masked link sets the color.
+        let color = if run.timestamp.is_some() && run.style.color.is_none() {
+            MUTED
+        } else if run.style.cited_quote.is_some()
             && run.style.color.is_none()
             && run.style.link.is_none()
         {
@@ -248,6 +256,63 @@ fn layout(
         };
         // A hidden spoiler must not paint the list glyph either.
         let list_marker_hidden = gate_for(&run.style, spoiler_id, spoilers.as_ref()).hidden;
+
+        // Inline timestamp object → format for the reader, then paint as one chunk.
+        if let Some(ts) = run.timestamp {
+            let label = bfmd::format_timestamp(&ts, now_unix);
+            if at_line_start {
+                x = begin_line(
+                    ui,
+                    font,
+                    size,
+                    color,
+                    &run.style,
+                    origin,
+                    y,
+                    &mut ordered_counts,
+                    list_marker_hidden,
+                );
+                at_line_start = false;
+            }
+            flush_chunk(
+                ui,
+                font,
+                size,
+                color,
+                &run.style,
+                &label,
+                origin,
+                indent,
+                &mut x,
+                &mut y,
+                &mut line_h,
+                interaction_id,
+                &mut hit_seq,
+                &mut clicked_link,
+                spoiler_id,
+                spoilers.as_mut(),
+            );
+            // Discord-ish underline cue. Skip when spoiler-hidden or already underlined.
+            if let Some(origin) = origin {
+                let hidden = gate_for(&run.style, spoiler_id, spoilers.as_ref()).hidden;
+                if !hidden && !run.style.underline && run.style.link.is_none() {
+                    let measured = skin::text_size(ui, font, size, &label);
+                    let pos = [origin[0] + x - measured[0], origin[1] + y];
+                    let uy = pos[1] + measured[1] - 2.0;
+                    ui.get_window_draw_list()
+                        .add_line([pos[0], uy], [pos[0] + measured[0], uy], color)
+                        .thickness(1.0)
+                        .build();
+                }
+            }
+            if quoting && line_h > 0.0 {
+                if let Some(origin) = origin {
+                    draw_cited_quote_bar(ui, origin, y, line_h.max(size));
+                }
+            }
+            continue;
+        }
+
 
         // Word-wrap within the run, carrying x across runs on the same line.
         let mut pending = String::new();
