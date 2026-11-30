@@ -103,9 +103,9 @@ Inside quoted values, `\"` and `\\` are the only required escapes.
 
 ### 6. Commands (v1)
 
-Document defaults (slots empty): theme foreground, theme body size (**16pt**), theme font, not bold/italic/underline/strike, no highlight, align inherit (start), heading none, not spoiler, not subtext, list kind unset, list depth unset.
+Document defaults (slots empty): theme foreground, theme body size (**16pt**), theme font, not bold/italic/underline/strike, no highlight, align inherit (start), heading none, not spoiler, not subtext, list kind unset, list depth unset, no Cited Quote.
 
-**Flag commands** (`b`, `i`, `u`, `k`, `hr`, `tb`, `sp`): omitted value means `t`. `{b}` == `{b:t}`. `{b:f}` turns the slot off (same as `{!b}`).
+**Flag commands** (`b`, `i`, `u`, `k`, `hr`, `tb`, `sp`, `cq`): omitted value means `t`. `{b}` == `{b:t}`. `{b:f}` turns the slot off (same as `{!b}`).
 
 | Name | Slot | Value | Effect |
 | --- | --- | --- | --- |
@@ -143,7 +143,9 @@ Document defaults (slots empty): theme foreground, theme body size (**16pt**), t
 | `lk` | list kind | `u` \| `o` | List item kind until `{!lk}` or `{!}`. `u` = unordered (bullet). `o` = ordered (numbered). While set, each non-empty line in the following text is a list item of that kind. Replacing `lk` switches kind for following items. |
 | `ld` | list depth | integer `1`..`8` | Nesting depth for list items. When `lk` is set and `ld` is unset, depth is **1**. `{ld:2}` nests under depth-1 items. Changing `ld` does not change `lk`. Bad values (`0`, `9`, …) are skipped with a diagnostic. `{!ld}` restores the default depth (1) while `lk` remains. `{!lk}` clears **both** kind and depth. |
 
-**Close**: `{!s}` removes slot `s` (revert that property to default). `{!e}` restores the 22px emote default. `{!cb}` / `{!tb}` end the active block. `{!l}` clears the masked-link destination. `{!sp}` clears spoiler. `{!st}` clears subtext. `{!lk}` clears list kind and depth. `{!}` or `{!*}` clears **all** slots.
+| `cq` | Cited Quote | bool or message id | **Cited Quote** (chosen name — not “block quote”). Marks the following text as a quote of something (a famous line, or another user’s message). `{cq}` / `{cq:t}` opens a plain Cited Quote; `{cq:MESSAGE_ID}` (positive integer) cites that Banter message id for a Discord-style reply jump; `{cq:f}` / `{!cq}` clears. **Forced italicization:** while `{cq}` is active, italics are always composed on for paint (`Style::effective_italic`); `{!i}` / `{i:f}` cannot turn italics off for Cited Quote content. **Visual:** chat paint draws a left bar, indents the run, and uses muted foreground unless `{c}` overrides. **Clickable reply jump:** when the value is a message id, clicking the Cited Quote scrolls the history to that message (expands collapsed Reddit-thread ancestors first). Discord `>` / `>>>` line prefixes are **not** accepted as source; use BFMD `{cq}`. Helper: `bfmd::cited_quote(id, excerpt)`. |
+
+**Close**: `{!s}` removes slot `s` (revert that property to default). `{!e}` restores the 22px emote default. `{!cb}` / `{!tb}` end the active block. `{!l}` clears the masked-link destination. `{!sp}` clears spoiler. `{!st}` clears subtext. `{!lk}` clears list kind and depth. `{!cq}` clears Cited Quote. `{!}` or `{!*}` clears **all** slots.
 
 **Masked-link sugar (Banter chat, Owl-approved):** Discord-style `[label](url)` is accepted in message bodies. Label must be non-empty and single-line; URL must be `http://` or `https://` with no spaces. Example: `[Banter](https://example.com)` → one run with text `Banter` and link `https://example.com`. Incomplete or non-http forms stay literal text. Canonical serialize uses `<{l:"…"}>…<{!l}>`.
 
@@ -433,6 +435,23 @@ Parsed: three unordered depth-1 items; markers stripped from run text (`Milk`, `
 
  
 
+**Example P** — Cited Quote (plain + message jump):
+
+Source:
+
+```
+<{cq}>to be or not to be<{!cq}>
+<{cq:42}>parent snippet<{!cq}>my reply
+```
+
+Parsed runs:
+
+1. text `to be or not to be` — `{cq:Plain}` (effective italic on)
+2. text `\n` — default (between groups if present) / then
+3. text `parent snippet` — `{cq:Message(42)}` (effective italic on; clickable jump to message 42)
+4. text `my reply` — default
+
+
 ### 8. Errors and diagnostics
 
 The editor **must not refuse to open** a note because of parse errors. Recover:
@@ -491,6 +510,7 @@ Not in the v1 app cut. Exporters must read this table so the native format does 
 - `{sp}` → Discord-style `||…||` or HTML spoiler span (lossy).
 - `{st:n}` → smaller muted text / HTML `<small>`-like span at `n` pt (lossy). Line-prefix `-#;n` is Banter-only on read.
 - `{lk:u}` / depth → Markdown `- ` with 2 spaces × `(depth - 1)` indent on export only (lossy convenience). `{lk:o}` → `1. ` / `2. ` … at that indent. Export indent is **not** the authoring path for nesting in Banter chat.
+- `{cq}` / `{cq:id}` → Markdown blockquote (`> ` per line) with italics; message-id jump is Banter-only and drops on export.
 - Command groups themselves are never written to the export.
 
 **DOCX**
@@ -526,6 +546,9 @@ These are **required unit tests**, inputs taken as exact source strings:
 23. `<{sp}><{cb:rust}>x<{!cb}><{!sp}>` and `<{sp}><{tb}>x<{!tb}><{!sp}>` → one block run each with spoiler on, then default text; `<{!sp}>` inside an open block body is literal text.
 24. A spoilered block is hidden and its Copy is disabled until its `(message_id, spoiler_index)` is revealed; spoiler indexes count inline and block spoiler runs together in document order (`bfmd::spoiler_ids`, `bfmd::spoiler_gate`). Non-spoiler blocks are never gated.
 25. `{lk:u}` / `{lk:o}` / `{ld:N}` set list kind and depth; `{!lk}` clears both; Markdown `- ` / `* ` / `+ ` at column 0 become unordered depth 1; `1. ` stays literal; indented `- ` does not nest.
+26. `<{cq}>to be or not to be<{!cq}>plain` → Cited Quote run with `effective_italic`; following `plain` is not a quote.
+27. `<{cq:42}>parent snippet<{!cq}>my reply` → Cited Quote with `cite_message_id() == Some(42)`.
+28. `<{cq}>quoted<{!i}>still quote<{!cq}>after` → `{!i}` cannot clear italic under `{cq}`; quote text stays one effective-italic Cited Quote run.
 
 ### 13. Out of scope for this format
 

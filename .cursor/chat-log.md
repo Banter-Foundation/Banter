@@ -1315,3 +1315,9 @@ Agent: Implemented `{lk:u}`/`{lk:o}` + `{ld:1..8}`; Markdown `-`/`*`/`+` at colu
 - Markdown → fixed bullet-only flat lists.
 - BFMD `{lk:o}` + `{ld}` for numbered and nesting.
 - Differs from Discord: no `1.` authoring, no 2-space nest.
+
+## 2026-11-09 BA-127 BFMD Cited Quote
+
+User: Implement a renamed quote feature in BFMD for Banter. Owl approved this on a call. Do NOT call it "block quote". Pick a name that clearly signals "this is a quote of something". Forced italicization; visual quote styling; clickable reply jump. Spec + code + tests; PR to main.
+
+Agent: Chose name **Cited Quote** (`{cq}` / `{cq:MESSAGE_ID}`). Forced italic via `Style::effective_italic`; paint left bar/indent/muted; click sets `scroll_to_message` and expands ancestors. Context menu Cite Quote. Branch `cursor/bfmd-cited-quote-ce1c`.

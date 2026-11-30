@@ -57,6 +57,10 @@ BFMD gains verbatim `{cb:lang}` / `{cb}` code blocks with syntect highlighting (
 ## 2026-11-09 01:09:02 +00:00 [ubuntu] — BFMD masked links + mandatory URL popup (BA-129)
 
 Owl-approved Discord-style masked links only: BFMD `{l:"https://…"}` plus chat sugar `[label](url)`. Clicking a link never navigates immediately — ImGui opens `Modal::OpenMaskedLink` showing the real destination with Cancel / Open. Parser rejects non-http(s). Docs: `docs/bfmd.md`. Tests: `cargo test -p banter --test bfmd` (25 passed). No other Discord markdown added.
+## 2026-11-09 01:08:00 +00:00 [ubuntu] — BFMD Cited Quote with reply jump (BA-127)
+
+Adds **Cited Quote** (not “block quote”): BFMD `{cq}` / `{cq:MESSAGE_ID}` with forced italic paint, left bar + indent + muted color, and clickable jump to the cited message id (expands collapsed thread ancestors). Context menu **Cite Quote** inserts `bfmd::cited_quote` into the composer. Spec + conformance tests in `docs/bfmd.md` / `crates/banter/tests/bfmd.rs`. No other Discord markdown.
+
 ## 2026-11-09 00:55:37 +00:00 [ubuntu] — BFMD lists (BA-126)
 
 BFMD gains list slots `{lk:u}`/`{lk:o}` and nesting `{ld:1..8}`. Flat Markdown `-`/`*`/`+` at column 0 maps to unordered depth-1 only (fixed bullet; never numbered; never indent-nest). Numbered lists and nesting are BFMD-only. Parser + ImGui paint updated; `docs/bfmd.md` §6.1 documents rules vs Discord.
